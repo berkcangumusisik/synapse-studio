@@ -64,6 +64,32 @@ function EventView({ data, task }: { data: TaskEventData; task: Task }) {
               </li>
             ))}
           </ul>
+          {(data.packet.suggestedFiles?.length ?? 0) > 0 && (
+            <>
+              <h4>{t('packet.suggested')}</h4>
+              <ul className="mono-list">
+                {data.packet.suggestedFiles!.map((f) => (
+                  <li key={`${f.repo}/${f.path}`}>
+                    <code>
+                      {f.repo}/{f.path}
+                    </code>
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+          {(data.packet.memories?.length ?? 0) > 0 && (
+            <>
+              <h4>{t('packet.memories')}</h4>
+              <ul className="mono-list">
+                {data.packet.memories!.map((m) => (
+                  <li key={m.id}>
+                    <span className="badge badge--info">{t(`memory.kind.${m.kind}` as MessageKey)}</span> {m.text}
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
           <p className="hint">{t('packet.language', { language: data.packet.replyLanguage === 'Turkish' ? LOCALE_NAMES.tr : data.packet.replyLanguage === 'English' ? LOCALE_NAMES.en : data.packet.replyLanguage })}</p>
           <details>
             <summary>{t('packet.prompt')}</summary>
@@ -81,6 +107,7 @@ function EventView({ data, task }: { data: TaskEventData; task: Task }) {
     case 'tool':
       return (
         <p className={`tool tool--${data.decision}`}>
+          {data.stream && <span className="badge badge--neutral">{data.stream}</span>}
           <code>{data.summary}</code>
           {data.decision === 'deny' && <span className="badge badge--error">{t('tool.denied')}</span>}
         </p>
@@ -116,6 +143,28 @@ function EventView({ data, task }: { data: TaskEventData; task: Task }) {
           </ul>
         </section>
       );
+    case 'workstreams':
+      return (
+        <section className="card" aria-label={t('workstreams.title')}>
+          <h3>{t('workstreams.title')}</h3>
+          <p className="hint">{t('workstreams.body')}</p>
+          <ul className="mono-list">
+            {data.streams.map((s) => (
+              <li key={s.name}>
+                <strong>{s.name}</strong>: <code>{s.paths.map((p) => p.split('/').slice(-2).join('/')).join(', ')}</code>
+              </li>
+            ))}
+          </ul>
+        </section>
+      );
+    case 'external_edit':
+      return (
+        <p className="callout callout--warn" role="status">
+          <strong>{t('external.title', { path: data.path.split('/').slice(-2).join('/') })}</strong> {data.owned ? t('external.owned') : t('external.unowned')}
+        </p>
+      );
+    case 'resumed':
+      return <p className="note">{t('resumed.title', { phase: t(`state.${data.phase}` as MessageKey) })}</p>;
     case 'branch':
       return <p className="note">{t('branch.event', { repo: data.repo, branch: data.branch, action: t(`branch.${data.action}` as MessageKey) })}</p>;
     case 'review':
@@ -231,8 +280,8 @@ function TaskActions({ task, studio }: { task: Task; studio: Studio }) {
       )}
       {task.state === 'blocked' && (
         <>
-          <button type="button" className="button button--primary" onClick={act('approve')}>
-            {t('task.retry')}
+          <button type="button" className="button button--primary" onClick={act(task.interruptedPhase ? 'resume' : 'approve')}>
+            {task.interruptedPhase ? t('task.resume') : t('task.retry')}
           </button>
           <button type="button" className="button" onClick={act('cancel')}>
             {t('task.cancel')}

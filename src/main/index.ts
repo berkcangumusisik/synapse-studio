@@ -1,6 +1,7 @@
 // Main process: window, native menu, security baseline and the IPC broker between renderer and core.
 import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, type IpcMainInvokeEvent } from 'electron';
 import { join } from 'node:path';
+import { writeFile } from 'node:fs/promises';
 import type { CoreMethod, Locale, Preferences } from '@shared/types';
 import { isCoreMethod } from '@shared/types';
 import { startCore, type CoreClient } from './core-client';
@@ -64,6 +65,18 @@ function registerIpc(): void {
     requestLog.push(method);
     if (method === 'prefs.set') return setPreferences((params ?? {}) as Partial<Preferences>);
     return core!.request(method as CoreMethod, params as never);
+  });
+
+  // Memory backup: saved where the user chooses; nothing else is written.
+  ipcMain.handle('app:exportMemory', async (event) => {
+    if (!isTrustedSender(event) || !mainWindow) throw new Error('Untrusted sender');
+    const content = await core!.request('memory.export', undefined);
+    const target = process.env.SYNAPSE_TEST_SAVE_PATH
+      ? { canceled: false, filePath: process.env.SYNAPSE_TEST_SAVE_PATH }
+      : await dialog.showSaveDialog(mainWindow, { defaultPath: 'synapse-memory.json', filters: [{ name: 'JSON', extensions: ['json'] }] });
+    if (target.canceled || !target.filePath) return null;
+    await writeFile(target.filePath, content, { mode: 0o600 });
+    return target.filePath;
   });
 
   // Adding a repository always goes through the native folder picker; the renderer cannot name a path.

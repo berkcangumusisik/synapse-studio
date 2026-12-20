@@ -41,6 +41,29 @@ const MIGRATIONS: string[] = [
    );
    CREATE INDEX task_events_by_task ON task_events(task_id, id);
    CREATE TABLE provider_limits (provider TEXT PRIMARY KEY, data TEXT NOT NULL);`,
+  `ALTER TABLE tasks ADD COLUMN workstreams TEXT NOT NULL DEFAULT '[]';
+   ALTER TABLE tasks ADD COLUMN interrupted_phase TEXT;
+   CREATE TABLE memories (
+     id TEXT PRIMARY KEY,
+     kind TEXT NOT NULL,
+     repo_id TEXT,
+     task_id TEXT,
+     text TEXT NOT NULL,
+     sources TEXT NOT NULL DEFAULT '[]',
+     pinned INTEGER NOT NULL DEFAULT 0,
+     created_at TEXT NOT NULL,
+     updated_at TEXT NOT NULL
+   );
+   CREATE TABLE index_files (
+     repo_id TEXT NOT NULL,
+     path TEXT NOT NULL,
+     size INTEGER NOT NULL,
+     mtime REAL NOT NULL,
+     hash TEXT NOT NULL,
+     PRIMARY KEY (repo_id, path)
+   );
+   CREATE VIRTUAL TABLE index_fts USING fts5(repo_id UNINDEXED, path, content, tokenize = 'unicode61 remove_diacritics 2');
+   CREATE TABLE index_state (repo_id TEXT PRIMARY KEY, status TEXT NOT NULL, files INTEGER NOT NULL DEFAULT 0, skipped INTEGER NOT NULL DEFAULT 0, updated_at TEXT NOT NULL);`,
 ];
 
 interface TaskRow {
@@ -58,6 +81,8 @@ interface TaskRow {
   plan: string | null;
   claude_session: string | null;
   base_commits: string;
+  workstreams: string;
+  interrupted_phase: string | null;
 }
 
 export interface TaskRecord extends Task {
@@ -81,6 +106,8 @@ const toTask = (r: TaskRow): TaskRecord => ({
   plan: r.plan,
   claudeSession: r.claude_session,
   baseCommits: JSON.parse(r.base_commits || '{}') as Record<string, string>,
+  workstreams: JSON.parse(r.workstreams || '[]') as Task['workstreams'],
+  interruptedPhase: (r.interrupted_phase as Task['interruptedPhase']) ?? null,
 });
 
 export class Store {
@@ -200,15 +227,36 @@ export class Store {
     return this.getTask(id)!;
   }
 
-  updateTask(id: string, patch: Partial<{ state: TaskState; branch: string | null; reviewRound: number; plan: string | null; claudeSession: string | null; baseCommits: Record<string, string> }>): TaskRecord {
-    const columns: Record<string, string> = { state: 'status', branch: 'branch', reviewRound: 'review_round', plan: 'plan', claudeSession: 'claude_session', baseCommits: 'base_commits' };
+  updateTask(
+    id: string,
+    patch: Partial<{
+      state: TaskState;
+      branch: string | null;
+      reviewRound: number;
+      plan: string | null;
+      claudeSession: string | null;
+      baseCommits: Record<string, string>;
+      workstreams: Task['workstreams'];
+      interruptedPhase: Task['interruptedPhase'];
+    }>,
+  ): TaskRecord {
+    const columns: Record<string, string> = {
+      state: 'status',
+      branch: 'branch',
+      reviewRound: 'review_round',
+      plan: 'plan',
+      claudeSession: 'claude_session',
+      baseCommits: 'base_commits',
+      workstreams: 'workstreams',
+      interruptedPhase: 'interrupted_phase',
+    };
     const sets: string[] = ['updated_at = ?'];
     const values: (string | number | null)[] = [new Date().toISOString()];
     for (const [key, value] of Object.entries(patch)) {
       const column = columns[key];
       if (!column || value === undefined) continue;
       sets.push(`${column} = ?`);
-      values.push(key === 'baseCommits' ? JSON.stringify(value) : (value as string | number | null));
+      values.push(key === 'baseCommits' || key === 'workstreams' ? JSON.stringify(value) : (value as string | number | null));
     }
     this.db.prepare(`UPDATE tasks SET ${sets.join(', ')} WHERE id = ?`).run(...values, id);
     return this.getTask(id)!;

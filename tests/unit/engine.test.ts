@@ -231,6 +231,30 @@ describe('preflight', () => {
   });
 });
 
+describe('preflight between tasks', () => {
+  it('does not carry a finished task’s uncommitted output into the next task', async () => {
+    await setup({ claude: { writes: [{ path: 'a.txt', content: 'A' }] } });
+    const repo = createRepo();
+    const repoId = addRepo(repo).id;
+    const a = engine.create({ prompt: 'Görev A', repoIds: [repoId], responseLanguage: 'follow' });
+    engine.startPlanning(a.id);
+    await waitFor(a.id, ['awaiting_approval']);
+    await engine.approve(a.id);
+    expect(await waitFor(a.id, ['ready', 'failed'])).toBe('ready');
+    const branchA = store.getTask(a.id)!.branch!;
+
+    const b = engine.create({ prompt: 'Görev B', repoIds: [repoId], responseLanguage: 'follow' });
+    engine.startPlanning(b.id);
+    await waitFor(b.id, ['awaiting_approval']);
+    await engine.approve(b.id);
+    expect(store.getTask(b.id)!.state).toBe('blocked');
+    expect(store.listEvents(b.id).find((e) => e.data.kind === 'preflight')!.data).toMatchObject({ results: [{ ok: false, problems: [{ code: 'dirty_on_task_branch', detail: branchA }] }] });
+    expect(git(repo, 'branch', '--show-current')).toBe(branchA);
+    expect(readFileSync(join(repo, 'a.txt'), 'utf8')).toBe('A');
+    expect(git(repo, 'branch', '--list', 'synapse/*').split('\n')).toHaveLength(1);
+  });
+});
+
 describe('parseReview', () => {
   it('accepts schema output and normalises unknown severities', () => {
     expect(parseReview('{"summary":"s","findings":[{"severity":"weird","file":"a","line":null,"evidence":"e","impact":"i","fix":"f"}]}')).toEqual({

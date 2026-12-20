@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import type { AgentsSnapshot, CoreEventMessage, ResponseLanguage } from '@shared/types';
 import type { AgentStatus, ProviderLimits } from '@shared/agents';
 import type { Repository, Task, TaskEvent } from '@shared/tasks';
+import type { IndexStatus, Memory } from '@shared/project';
 
 const MAX_TERMINAL = 200_000;
 
@@ -16,14 +17,19 @@ export interface Studio {
   events: TaskEvent[];
   terminal: string;
   error: string | null;
+  indexStatus: Record<string, IndexStatus>;
+  memories: Memory[];
   clearError(): void;
+  reindex(repoId: string): Promise<void>;
+  memoryAction<M extends 'memory.create' | 'memory.update' | 'memory.confirm' | 'memory.delete'>(method: M, params: Parameters<typeof window.synapse.request<M>>[1]): Promise<void>;
+  exportMemory(): Promise<string | null>;
   selectTask(id: string | null): void;
   refreshAgents(): Promise<void>;
   connectRepo(): Promise<void>;
   updateRepo(id: string, patch: { testCommand?: string | null }): Promise<void>;
   removeRepo(id: string): Promise<void>;
   createTask(prompt: string, repoIds: string[], responseLanguage: ResponseLanguage): Promise<boolean>;
-  act(action: 'startPlanning' | 'planOnly' | 'approve' | 'cancel' | 'acceptFindings', taskId: string): Promise<void>;
+  act(action: 'startPlanning' | 'planOnly' | 'approve' | 'cancel' | 'acceptFindings' | 'resume', taskId: string): Promise<void>;
   revise(taskId: string, feedback: string): Promise<boolean>;
 }
 
@@ -37,13 +43,25 @@ export function useStudio(): Studio {
   const [events, setEvents] = useState<Record<string, TaskEvent[]>>({});
   const [terminal, setTerminal] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
+  const [indexStatus, setIndexStatus] = useState<Record<string, IndexStatus>>({});
+  const [memories, setMemories] = useState<Memory[]>([]);
 
   useEffect(() => {
     void api.request('agents.status', undefined).then(setAgents);
     void api.request('repos.list', undefined).then(setRepos);
     void api.request('tasks.list', undefined).then(setTasks);
+    void api.request('index.status', undefined).then((list) => setIndexStatus(Object.fromEntries(list.map((s) => [s.repoId, s]))));
+    void api.request('memory.list', undefined).then(setMemories);
     return api.onCoreEvent((event: CoreEventMessage) => {
       switch (event.topic) {
+        case 'index': {
+          const status = event.payload as IndexStatus;
+          setIndexStatus((prev) => ({ ...prev, [status.repoId]: status }));
+          break;
+        }
+        case 'memory':
+          setMemories(event.payload as Memory[]);
+          break;
         case 'agents':
           setAgents((prev) => ({ agents: event.payload as AgentStatus[], limits: prev?.limits ?? {} }));
           break;
@@ -97,7 +115,16 @@ export function useStudio(): Studio {
     events: selectedId ? (events[selectedId] ?? []) : [],
     terminal: selectedId ? (terminal[selectedId] ?? '') : '',
     error,
+    indexStatus,
+    memories,
     clearError: () => setError(null),
+    async reindex(repoId) {
+      await guard(() => api.request('index.update', { repoId }));
+    },
+    async memoryAction(method, params) {
+      await guard(() => api.request(method, params as never));
+    },
+    exportMemory: async () => (await guard(() => api.exportMemory())) ?? null,
     selectTask,
     async refreshAgents() {
       setChecking(true);

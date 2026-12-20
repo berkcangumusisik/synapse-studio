@@ -69,8 +69,14 @@ export async function preflight(git: GitRunner, repo: string, base: string, bran
     // Resume: the task branch exists from an earlier run. Switching is safe only with a clean tree.
     action = 'switch';
     if (dirty.length) problems.push({ code: 'dirty_cannot_switch', detail: String(dirty.length) });
-  } else if (dirty.length && headCommit !== baseCommit) {
-    problems.push({ code: 'dirty_on_other_commit', detail: String(dirty.length) });
+  } else if (dirty.length && head !== base) {
+    // Uncommitted edits travel only from the base branch itself. On any other branch they may be
+    // another task's output (e.g. synapse/a after task A finished) and must not leak into this task.
+    problems.push(
+      head?.startsWith('synapse/')
+        ? { code: 'dirty_on_task_branch', detail: head }
+        : { code: headCommit !== baseCommit ? 'dirty_on_other_commit' : 'dirty_on_other_branch', detail: `${dirty.length}|${head ?? ''}` },
+    );
   }
   if (problems.length) action = 'none';
   return { repo, ok: problems.length === 0, problems, action, dirty, baseCommit: baseCommit ?? undefined, head: head ?? undefined };

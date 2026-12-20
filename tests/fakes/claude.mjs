@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Fake Claude Code CLI for tests. Speaks the same stream-json + stdio control protocol as the real CLI
 // (see spikes S1/S7), never contacts a model. Behaviour comes from fake-config.json next to this file.
-import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 
@@ -21,7 +21,9 @@ if (args[0] === 'auth' && args[1] === 'status') {
 
 const mode = args[args.indexOf('--permission-mode') + 1];
 const resume = args.includes('--resume') ? args[args.indexOf('--resume') + 1] : null;
-log({ kind: 'spawn', mode, resume, args, cwd: process.cwd(), envKeys: Object.keys(process.env).sort() });
+const fork = args.includes('--fork-session');
+const settingSources = args.includes('--setting-sources') ? args[args.indexOf('--setting-sources') + 1] : null;
+log({ kind: 'spawn', mode, resume, fork, settingSources, args, cwd: process.cwd(), envKeys: Object.keys(process.env).sort() });
 
 const out = (o) => process.stdout.write(JSON.stringify(o) + '\n');
 const pending = new Map();
@@ -32,7 +34,7 @@ const control = (request) =>
     pending.set(id, res);
     out({ type: 'control_request', request_id: id, request });
   });
-const sessionId = resume ?? 'fake-session-1';
+const sessionId = resume && !fork ? resume : `fake-session-${process.pid}`;
 let turn = 0;
 
 async function handleTurn(text) {
@@ -41,6 +43,7 @@ async function handleTurn(text) {
   out({ type: 'system', subtype: 'init', session_id: sessionId, model: 'fake-model', permissionMode: mode, apiKeySource: config.apiKeySource ?? 'none' });
   if (config.rateLimit) out({ type: 'rate_limit_event', rate_limit_info: config.rateLimit, session_id: sessionId });
   if (config.hangAfterInit) return; // lets tests stop the session from the outside
+  if (config.hangInImplement && mode !== 'plan') return;
   const denials = [];
   if (mode === 'plan') {
     out({ type: 'assistant', message: { content: [{ type: 'text', text: config.planIntro ?? 'Planı hazırlıyorum.' }] } });
@@ -54,15 +57,26 @@ async function handleTurn(text) {
     log({ kind: 'exit_plan', behavior: exit?.behavior });
   } else {
     const isFix = text.includes('reviewer found');
-    const writes = (isFix ? config.fixWrites : config.writes) ?? [];
+    const stream = /Your workstream: "([^"]+)"/.exec(text)?.[1];
+    const writes = (isFix ? config.fixWrites : stream ? (config.streamWrites?.[stream] ?? []) : config.writes) ?? [];
+    if (config.delayMs) await new Promise((r) => setTimeout(r, config.delayMs));
     for (const w of [...writes, ...(isFix ? [] : config.forbiddenWrites ?? [])]) {
       const path = w.path.startsWith('/') ? w.path : resolve(process.cwd(), w.path);
       const hook = await control({ subtype: 'hook_callback', callback_id: 'synapse-scope', input: { hook_event_name: 'PreToolUse', tool_name: 'Write', tool_input: { file_path: path, content: w.content } } });
       const decision = hook?.hookSpecificOutput?.permissionDecision;
-      log({ kind: 'hook', tool: 'Write', path, decision });
+      log({ kind: 'hook', tool: 'Write', path, decision, stream, at: Date.now() });
       if (decision === 'allow') {
+        if (w.pauseBeforeWriteMs) await new Promise((r) => setTimeout(r, w.pauseBeforeWriteMs));
         mkdirSync(dirname(path), { recursive: true });
-        writeFileSync(path, w.content);
+        if (config.atomicWrites) {
+          // Like the real CLI: write a temporary sibling, then rename it into place.
+          const tmp = `${path}.tmp.${process.pid}.${Math.random().toString(16).slice(2, 14)}`;
+          writeFileSync(tmp, w.content);
+          await new Promise((r) => setTimeout(r, 60));
+          renameSync(tmp, path);
+        } else writeFileSync(path, w.content);
+        await control({ subtype: 'hook_callback', callback_id: 'synapse-written', input: { hook_event_name: 'PostToolUse', tool_name: 'Write', tool_input: { file_path: path, content: w.content } } });
+        if (w.thenWaitMs) await new Promise((r) => setTimeout(r, w.thenWaitMs));
       } else denials.push({ tool_name: 'Write', tool_input: { file_path: path } });
     }
     const bash = await control({ subtype: 'hook_callback', callback_id: 'synapse-scope', input: { hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'rm -rf /' } } });

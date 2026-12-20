@@ -3,7 +3,7 @@
 A local desktop studio that lets one developer plan, approve and review work done by
 Claude Code and OpenAI Codex CLI on their own repositories.
 
-> Status: early development (milestone M2: plan → approval → Claude implements → Codex reviews → tests).
+> Status: early development (milestone M3: parallel workstreams, outside-edit protection, local index, memory, resume).
 
 ## Principles
 
@@ -56,6 +56,27 @@ npm run smoke:real
 5. Codex reviews the diff read-only and returns structured findings. Critical/major findings go back to
    Claude, at most two rounds; then you decide.
 6. Synapse runs each repository's test command and shows the evidence. It never commits or pushes.
+
+### Parallel work, protection and resume
+
+- One checkout holds one branch, so parallelism happens **inside a task**: when the plan splits into two
+  workstreams that share no file, two Claude sessions (forked from the plan session, so no history is
+  resent) work at the same time on the task branch, each allowed to write only its own paths. Package
+  manifests and lockfiles have one owner. Tasks that need another branch in the same repository wait.
+- Agent sessions load **no settings files** (`--setting-sources ""`): a repository's `.claude/settings.json`
+  cannot add hooks or pre-approve tools.
+- Every allowed write is checked against what Synapse last saw. If a person or another program changes a
+  file the agents work on, the task pauses and agents may no longer write that file. Nothing is overwritten.
+- If the app quits mid-task, the task waits for **Resume**, which continues on the same branch.
+
+### Local project intelligence
+
+- Each repository is indexed locally (SQLite FTS5) from `git ls-files`, so ignore rules apply. `.env` files,
+  keys, certificates, binaries and files over 512 KB are never indexed. Updates are incremental.
+- The index suggests relevant file paths for a new task; they appear in the context packet.
+- Memory (preferences, repository conventions, decisions, task summaries) is local, editable, pinnable,
+  deletable and exportable as JSON. It is not tied to any provider account. Entries citing files are marked
+  stale when those files change. Only pinned entries and conventions are added to prompts, visibly.
 
 ## Architecture
 

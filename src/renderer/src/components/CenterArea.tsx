@@ -6,10 +6,12 @@ import type { Studio } from '../studio';
 import { Composer } from './Composer';
 import { Timeline } from './Timeline';
 import { DiffView } from './DiffView';
+import { ProjectView } from './ProjectView';
 
 const TABS = [
   { id: 'conversation', label: 'center.tab.conversation' },
   { id: 'diff', label: 'center.tab.diff' },
+  { id: 'project', label: 'center.tab.project' },
   { id: 'preview', label: 'center.tab.preview' },
 ] as const satisfies readonly { id: string; label: MessageKey }[];
 
@@ -75,6 +77,7 @@ export function CenterArea({ draft, onDraftChange, composerRef, prefs, onPrefsCh
             </div>
           ))}
         {active === 'diff' && <DiffView task={studio.selectedTask} />}
+        {active === 'project' && <ProjectView studio={studio} />}
         {active === 'preview' && <p className="empty empty--center">{t('center.preview.empty')}</p>}
       </div>
       {/* The composer stays mounted on every tab so its draft is never lost. */}

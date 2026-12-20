@@ -30,6 +30,9 @@ const api: SynapseApi = {
   pickRepository() {
     return ipcRenderer.invoke('app:pickRepository') as Promise<Repository | null>;
   },
+  exportMemory() {
+    return ipcRenderer.invoke('app:exportMemory') as Promise<string | null>;
+  },
 };
 
 contextBridge.exposeInMainWorld('synapse', api);

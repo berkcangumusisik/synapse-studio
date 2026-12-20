@@ -1,0 +1,43 @@
+// Local project intelligence shared by core and renderer: index status, search hits and memory.
+
+export interface IndexStatus {
+  repoId: string;
+  status: 'none' | 'indexing' | 'ready' | 'error';
+  files: number;
+  skipped: number;
+  updatedAt: string | null;
+}
+
+export interface SearchHit {
+  repoId: string;
+  repo: string;
+  path: string;
+  snippet: string;
+}
+
+/**
+ * Memory is stored per kind and never tied to a provider account: changing the Claude or Codex
+ * sign-in keeps it. Only pinned entries and repository conventions are offered to new tasks.
+ */
+export type MemoryKind = 'preference' | 'convention' | 'decision' | 'summary';
+
+export interface MemorySource {
+  repoId: string;
+  path: string;
+  /** Content hash when the memory was written; a different current hash marks it stale. */
+  hash: string | null;
+}
+
+export interface Memory {
+  id: string;
+  kind: MemoryKind;
+  repoId: string | null;
+  taskId: string | null;
+  text: string;
+  sources: MemorySource[];
+  pinned: boolean;
+  createdAt: string;
+  updatedAt: string;
+  /** Computed when listed: a source file changed since the memory was written. */
+  stale?: boolean;
+}

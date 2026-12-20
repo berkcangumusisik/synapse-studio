@@ -18,7 +18,7 @@ describe('Store', () => {
   it('starts with defaults and no language chosen', () => {
     const store = new Store(path);
     expect(store.getPreferences()).toEqual(DEFAULT_PREFERENCES);
-    expect(store.schemaVersion).toBe(2);
+    expect(store.schemaVersion).toBe(3);
     store.close();
   });
 

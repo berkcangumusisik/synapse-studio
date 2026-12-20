@@ -9,6 +9,8 @@ export interface SynapseApi {
   onCoreEvent(listener: (event: CoreEventMessage) => void): () => void;
   /** Opens the native folder picker; returns the connected repository or null if cancelled. */
   pickRepository(): Promise<Repository | null>;
+  /** Saves a memory backup through the native save dialog; returns the path or null. */
+  exportMemory(): Promise<string | null>;
 }
 
 declare global {

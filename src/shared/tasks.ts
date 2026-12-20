@@ -31,6 +31,12 @@ export type TaskState =
   | 'failed'
   | 'cancelled';
 
+/** A group of files one implementer owns; folders end with "/". Paths are absolute. */
+export interface Workstream {
+  name: string;
+  paths: string[];
+}
+
 export const ACTIVE_STATES: readonly TaskState[] = ['planning', 'preflight', 'implementing', 'reviewing', 'fixing', 'testing'];
 
 export interface Task {
@@ -42,6 +48,10 @@ export interface Task {
   branch: string | null;
   responseLanguage: ResponseLanguage;
   reviewRound: number;
+  /** Empty for a single implementer. */
+  workstreams: Workstream[];
+  /** Set when the app stopped mid-task; Resume continues from here. */
+  interruptedPhase: 'implementing' | 'fixing' | 'reviewing' | 'testing' | null;
   createdAt: string;
   updatedAt: string;
   fixture: boolean;
@@ -64,6 +74,8 @@ export type PreflightProblemCode =
   | 'detached_head'
   | 'base_missing'
   | 'dirty_on_other_commit'
+  | 'dirty_on_other_branch'
+  | 'dirty_on_task_branch'
   | 'dirty_cannot_switch'
   | 'branch_failed';
 
@@ -88,13 +100,20 @@ export interface ContextPacket {
   folders: string[];
   prompt: string;
   replyLanguage: string;
+  /** Paths only; the agent reads them itself if it needs to. */
+  suggestedFiles?: { repo: string; path: string }[];
+  /** Memory entries included in the prompt, shown so the user can see exactly what goes out. */
+  memories?: { id: string; kind: string; text: string }[];
 }
 
 export type TaskEventData =
   | { kind: 'user_message'; text: string }
   | { kind: 'context_packet'; packet: ContextPacket }
   | { kind: 'agent_text'; agent: AgentId; text: string }
-  | { kind: 'tool'; agent: AgentId; name: string; summary: string; decision: 'allow' | 'deny' }
+  | { kind: 'tool'; agent: AgentId; name: string; summary: string; decision: 'allow' | 'deny'; stream?: string }
+  | { kind: 'workstreams'; streams: { name: string; paths: string[] }[] }
+  | { kind: 'external_edit'; path: string; owned: boolean }
+  | { kind: 'resumed'; phase: string }
   | { kind: 'plan'; text: string }
   | { kind: 'preflight'; results: PreflightResult[] }
   | { kind: 'branch'; repo: string; branch: string; action: string }

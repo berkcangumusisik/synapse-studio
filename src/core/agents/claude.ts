@@ -13,6 +13,13 @@ type Json = Record<string, unknown>;
 export type ToolDecision = { decision: 'allow' | 'deny'; reason?: string };
 export type ToolPolicy = (tool: string, input: Json) => ToolDecision;
 
+/**
+ * Setting sources loaded by agent sessions. Empty: neither the user's nor the repository's
+ * .claude/settings.json is loaded, so a repository cannot run its own hooks (shell) or pre-approve tools.
+ * Verified against the real CLI in the M3 smoke run.
+ */
+export const AGENT_SETTING_SOURCES = '';
+
 export interface ClaudeSessionOptions {
   executable: string;
   cwd: string;
@@ -23,6 +30,10 @@ export interface ClaudeSessionOptions {
   model?: string;
   effort?: string;
   addDirs?: string[];
+  /** Resume the given session into a new session id, so parallel implementers do not share one. */
+  forkSession?: boolean;
+  /** Called after a write tool finished (PostToolUse). */
+  onWritten?: (tool: string, input: Json) => void;
 }
 
 export interface ClaudeResult {
@@ -53,13 +64,14 @@ export class ClaudeSession extends EventEmitter {
       '--verbose',
       '--permission-prompts', 'host',
       '--permission-prompt-tool', 'stdio',
-      // Only the project's own settings; the user's global hooks and MCP servers are not loaded.
-      '--setting-sources', 'project',
+      // No settings files at all: repository hooks could otherwise run shell commands.
+      '--setting-sources', AGENT_SETTING_SOURCES,
       '--strict-mcp-config',
       '--permission-mode', options.mode === 'plan' ? 'plan' : 'default',
     ];
     if (options.mode === 'plan') args.push('--disallowedTools', 'Write', 'Edit', 'MultiEdit', 'NotebookEdit', 'Bash');
     if (options.resumeSessionId) args.push('--resume', options.resumeSessionId);
+    if (options.resumeSessionId && options.forkSession) args.push('--fork-session');
     if (options.model) args.push('--model', options.model);
     if (options.effort) args.push('--effort', options.effort);
     for (const dir of options.addDirs ?? []) args.push('--add-dir', dir);
@@ -72,7 +84,17 @@ export class ClaudeSession extends EventEmitter {
 
     // Register the PreToolUse hook. It runs before permission rules, so a repository's own
     // settings cannot pre-approve writes outside the task's scope.
-    this.write({ type: 'control_request', request_id: 'synapse-init', request: { subtype: 'initialize', hooks: { PreToolUse: [{ matcher: '.*', hookCallbackIds: ['synapse-scope'] }] } } });
+    this.write({
+      type: 'control_request',
+      request_id: 'synapse-init',
+      request: {
+        subtype: 'initialize',
+        hooks: {
+          PreToolUse: [{ matcher: '.*', hookCallbackIds: ['synapse-scope'] }],
+          PostToolUse: [{ matcher: 'Write|Edit|MultiEdit|NotebookEdit', hookCallbackIds: ['synapse-written'] }],
+        },
+      },
+    });
   }
 
   private write(message: Json) {
@@ -147,6 +169,12 @@ export class ClaudeSession extends EventEmitter {
 
   private onControlRequest(requestId: string, request: Json) {
     const respond = (response: Json) => this.write({ type: 'control_response', response: { subtype: 'success', request_id: requestId, response } });
+    if (request.subtype === 'hook_callback' && request.callback_id === 'synapse-written') {
+      const input = (request.input ?? {}) as Json;
+      this.options.onWritten?.(String(input.tool_name ?? ''), (input.tool_input ?? {}) as Json);
+      respond({});
+      return;
+    }
     if (request.subtype === 'hook_callback') {
       const input = (request.input ?? {}) as Json;
       const tool = String(input.tool_name ?? '');

@@ -25,6 +25,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
 
 import type { AgentStatus, AgentId, ProviderLimits } from './agents';
 import type { Repository, RepoDiff, Task, TaskEvent } from './tasks';
+import type { IndexStatus, Memory, MemoryKind, SearchHit } from './project';
 
 export interface CoreInfo {
   sqliteVersion: string;
@@ -56,11 +57,21 @@ export interface CoreMethods {
   'tasks.cancel': { params: { taskId: string }; result: null };
   'tasks.acceptFindings': { params: { taskId: string }; result: null };
   'tasks.diff': { params: { taskId: string }; result: RepoDiff[] };
+  'tasks.resume': { params: { taskId: string }; result: null };
+  'index.status': { params: undefined; result: IndexStatus[] };
+  'index.update': { params: { repoId: string }; result: IndexStatus };
+  'index.search': { params: { query: string }; result: SearchHit[] };
+  'memory.list': { params: undefined; result: Memory[] };
+  'memory.create': { params: { kind: MemoryKind; text: string; repoId?: string | null; pinned?: boolean }; result: Memory };
+  'memory.update': { params: { id: string; text?: string; pinned?: boolean }; result: Memory | null };
+  'memory.confirm': { params: { id: string }; result: Memory | null };
+  'memory.delete': { params: { id: string }; result: null };
 }
 
 /** Methods only the main process may call (e.g. after a native folder dialog). */
 export interface CoreInternalMethods {
   'repos.add': { params: { path: string }; result: Repository };
+  'memory.export': { params: undefined; result: string };
 }
 
 export type CoreMethod = keyof CoreMethods;
@@ -70,14 +81,15 @@ export type AnyCoreMethods = CoreMethods & CoreInternalMethods;
 export const CORE_METHODS: readonly CoreMethod[] = [
   'prefs.get', 'prefs.set', 'core.info', 'agents.status', 'agents.refresh', 'repos.list', 'repos.update', 'repos.remove',
   'tasks.list', 'tasks.events', 'tasks.create', 'tasks.startPlanning', 'tasks.revise', 'tasks.planOnly', 'tasks.approve',
-  'tasks.cancel', 'tasks.acceptFindings', 'tasks.diff',
+  'tasks.cancel', 'tasks.acceptFindings', 'tasks.diff', 'tasks.resume', 'index.status', 'index.update', 'index.search',
+  'memory.list', 'memory.create', 'memory.update', 'memory.confirm', 'memory.delete',
 ];
 
 export function isCoreMethod(value: unknown): value is CoreMethod {
   return typeof value === 'string' && (CORE_METHODS as readonly string[]).includes(value);
 }
 
-export type CoreEventTopic = 'agents' | 'limits' | 'task' | 'task_event' | 'terminal';
+export type CoreEventTopic = 'agents' | 'limits' | 'task' | 'task_event' | 'terminal' | 'index' | 'memory';
 
 export interface CoreEventMessage {
   kind: 'event';
