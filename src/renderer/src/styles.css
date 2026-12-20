@@ -1874,3 +1874,6 @@ input[type='checkbox'] { accent-color: var(--accent); }
 .tree__row--file { gap: 4px; }
 .tree__chevronSpace { width: 16px; }
 .pv__spinner { width: 28px; height: 28px; border-width: 3px; }
+/* Recorder: steady widths so controls do not move while the timer runs; the toolbar wraps instead of scrolling. */
+.recorder, .recorder * { font-variant-numeric: tabular-nums; }
+.pv__bar { flex-wrap: wrap; height: auto; min-height: 44px; padding-top: 7px; padding-bottom: 7px; overflow: visible; }

@@ -165,7 +165,7 @@ test('offline HTML demo, PNG with crop and redaction, and document preview', asy
       }),
     )
     .toContain('İĞÜŞÖÇ');
-  await p.getByRole('button', { name: 'Tam ekran sunum' }).click();
+  await p.getByRole('button', { name: 'Tam ekranda sun' }).click();
   await expect(p.locator('body')).toHaveClass(/presenting/);
   await p.keyboard.press('Escape');
   await expect(p.locator('body')).not.toHaveClass(/presenting/);

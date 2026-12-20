@@ -121,7 +121,7 @@ test('README demo', async () => {
   // Preview the dev server on a phone, two locales side by side.
   await p.getByRole('tab', { name: 'Preview' }).click();
   await pause(600);
-  await p.getByRole('textbox', { name: /command/i }).fill('node server.js');
+  await p.getByRole('textbox', { name: /^Dev server command/ }).fill('node server.js');
   await p.getByRole('button', { name: 'Start' }).click();
   await expect(p.getByText(/Running · http/)).toBeVisible({ timeout: 20_000 });
   await pause(1500);

@@ -30,7 +30,7 @@ test('index, search, memory and workstreams', async () => {
   await page.getByRole('button', { name: 'Yerel klasör seç…' }).click();
 
   await page.getByRole('tab', { name: 'Proje' }).click();
-  await expect(page.getByText(/\d+ dosya, \d+ atlandı/)).toBeVisible();
+  await expect(page.getByText(/\d+ dosya, \d+ dosya atlandı/)).toBeVisible();
   await page.getByRole('searchbox').or(page.getByRole('textbox', { name: 'Repolarda ara' })).fill('Etkinlik listesi');
   await page.getByRole('button', { name: 'Repolarda ara' }).click();
   await expect(page.locator('.hit').first()).toContainText('src/EventList.tsx');

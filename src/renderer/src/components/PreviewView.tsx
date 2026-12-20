@@ -76,11 +76,13 @@ export function PreviewView({ studio }: { studio: Studio }) {
     .sort((a, b) => Number(b.running) - Number(a.running) || (a.kind === b.kind ? a.name.localeCompare(b.name) : a.kind === 'android' ? -1 : 1));
 
   const repoId = source?.kind === 'server' ? source.repoId : source?.kind === 'prototype' ? (studio.prototypes.find((p) => p.id === source.setId)?.repoId ?? null) : null;
+  // Detect again when the repository's index changes: it is built in the background after connecting.
+  const indexStamp = repoId ? JSON.stringify(studio.indexStatus[repoId] ?? null) : '';
   useEffect(() => {
     if (repoId) void studio.call('locales.detect', { repoId }).then((found) => setProjectLocales(found ?? []));
     else setProjectLocales([]);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [repoId]);
+  }, [repoId, indexStamp]);
 
   const server = source?.kind === 'server' ? studio.servers[source.repoId] : undefined;
   useEffect(() => {

@@ -87,7 +87,7 @@ test('dev server preview: device, locale, theme, side by side, isolation and scr
   await inPreview(app, 'preview-0', 'document.querySelector("h1").textContent = "Değişti"; document.body.style.background = "#ff8800"');
   await page.getByRole('button', { name: 'Karşılaştır' }).first().click();
   await expect(page.getByTestId('visual-0')).toHaveText(/^Değişim: %\d+(,\d+)?$/);
-  await expect(page.getByRole('img', { name: 'Fark görüntüsü' })).toBeVisible();
+  await expect(page.getByRole('img', { name: 'Görsel fark' })).toBeVisible();
 
   await page.getByRole('button', { name: 'Ekran görüntüsü' }).first().click();
   await expect(page.getByText(/Kaydedildi:/)).toBeVisible();
@@ -143,7 +143,7 @@ test('three prototypes: packet, generate, compare, note, combine into D, choose 
   await capturePreview(app, dId!, join(SHOTS, '10b-prototype-D.png'));
   const combineTurn = fakes.calls().filter((c) => c.agent === 'claude' && c.kind === 'turn').pop()!;
   expect(String(combineTurn.text)).toContain('Navigasyon çok iyi');
-  await p.getByRole('button', { name: 'Seçileni uygulama görevine dönüştür' }).click();
+  await p.getByRole('button', { name: 'Göreve dönüştür' }).click();
   await expect(p.getByRole('textbox', { name: 'Mesaj' })).toHaveValue(/D prototipini uygulamaya aktar/);
   await app.close();
   rmSync(userData, { recursive: true, force: true });
