@@ -1,0 +1,151 @@
+/// <reference lib="dom" />
+// Records the README demo: a real run of the built app with fake agents (no model is called).
+// Native preview views are not part of a page screenshot, so their snapshots are overlaid in the page.
+import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test';
+import { copyFileSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createFakeAgents, createRepo, git } from '../helpers/fixtures';
+
+const OUT = join('docs', 'screenshots');
+const VIDEO = join('test-results', 'demo-video');
+
+async function overlayPreviews(app: ElectronApplication, page: Page) {
+  const shots = await app.evaluate(async () => {
+    const previews = (globalThis as unknown as {
+      __synapsePreviews: { ids(): string[]; webContents(id: string): Electron.WebContents | undefined; bounds(id: string): { x: number; y: number; width: number; height: number; visible: boolean } | undefined };
+    }).__synapsePreviews;
+    const out: { id: string; x: number; y: number; width: number; height: number; data: string }[] = [];
+    for (const id of previews.ids()) {
+      const b = previews.bounds(id);
+      const wc = previews.webContents(id);
+      if (!b || !b.visible || !wc || b.width < 2) continue;
+      const image = await wc.capturePage();
+      out.push({ id, x: b.x, y: b.y, width: b.width, height: b.height, data: image.toDataURL() });
+    }
+    return out;
+  });
+  await page.evaluate((list) => {
+    document.querySelectorAll('[data-demo-overlay]').forEach((el: Element) => el.remove());
+    for (const s of list) {
+      const img = document.createElement('img');
+      img.dataset.demoOverlay = s.id;
+      img.src = s.data;
+      Object.assign(img.style, { position: 'fixed', left: `${s.x}px`, top: `${s.y}px`, width: `${s.width}px`, height: `${s.height}px`, zIndex: '40', pointerEvents: 'none', borderRadius: '14px' });
+      document.body.appendChild(img);
+    }
+  }, shots);
+}
+
+async function shot(app: ElectronApplication, page: Page, name: string) {
+  await overlayPreviews(app, page);
+  await page.waitForTimeout(400);
+  await page.screenshot({ path: join(OUT, `${name}.png`) });
+}
+
+test('README demo', async () => {
+  test.setTimeout(300_000);
+  mkdirSync(OUT, { recursive: true });
+  const userData = mkdtempSync(join(tmpdir(), 'synapse-demo-'));
+  const fakes = createFakeAgents();
+  const variant = (key: string, accent: string) =>
+    `<!doctype html><html lang="en"><body style="margin:0;font:15px system-ui;background:#0f1115;color:#f4f4f5"><header style="padding:22px 18px 10px"><small style="color:${accent}">VARIANT ${key}</small><h1 style="margin:4px 0 0;font-size:24px">Events this week</h1></header>${['Jazz night', 'Design meetup', 'Open air cinema', 'Street food fest']
+      .map((t, i) => `<div style="margin:10px 14px;padding:14px;border-radius:14px;background:#1a1d24;border-left:4px solid ${accent}"><b>${t}</b><div style="color:#9ca3af;font-size:13px">Fri ${18 + i}:00 · Kadıköy</div></div>`)
+      .join('')}</body></html>`;
+  fakes.configure({
+    claude: {
+      plan: '1. Add a FilterBar component with category chips\n2. Wire it to EventList and keep the selection in the URL\n3. Add unit tests for the filter logic',
+      writes: [{ path: 'src/filter.ts', content: "export type Category = 'music' | 'talks' | 'film';\n\nexport function filterEvents<T extends { category: Category }>(events: T[], active: Category | null): T[] {\n  return active ? events.filter((e) => e.category === active) : events;\n}\n" }],
+      variantWrites: { A: [{ path: 'index.html', content: variant('A', '#d97757') }], B: [{ path: 'index.html', content: variant('B', '#5b6cf0') }] },
+    },
+    codex: {
+      reviews: [{ summary: 'No blocking issues. One small naming suggestion.', findings: [{ severity: 'nit', file: 'src/filter.ts', line: 3, evidence: 'Generic name T', impact: 'Readability', fix: 'Rename to E for event' }] }],
+      writeFile: 'index.html',
+      writeContent: variant('C', '#10a37f'),
+    },
+  });
+  const repo = createRepo('events-app');
+  mkdirSync(join(repo, 'src'), { recursive: true });
+  writeFileSync(
+    join(repo, 'src/EventList.tsx'),
+    "import { useState } from 'react';\nimport type { Event } from './types';\n\n/** Upcoming events, newest first. */\nexport function EventList({ events }: { events: Event[] }) {\n  const [query, setQuery] = useState('');\n  const shown = events.filter((e) => e.title.toLowerCase().includes(query.toLowerCase()));\n  return (\n    <section className=\"events\">\n      <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder=\"Search events\" />\n      {shown.map((e) => (\n        <article key={e.id}>\n          <h3>{e.title}</h3>\n          <time dateTime={e.date}>{new Date(e.date).toLocaleDateString()}</time>\n        </article>\n      ))}\n    </section>\n  );\n}\n",
+  );
+  writeFileSync(join(repo, 'src/types.ts'), "export interface Event {\n  id: string;\n  title: string;\n  date: string;\n}\n");
+  writeFileSync(
+    join(repo, 'server.js'),
+    `const s = require('http').createServer((q, r) => { r.setHeader('content-type','text/html; charset=utf-8'); r.end(${JSON.stringify(variant('', '#d97757').replace('VARIANT ', 'LIVE'))}); }).listen(0, '127.0.0.1', () => console.log('Local: http://localhost:' + s.address().port + '/'));`,
+  );
+  git(repo, 'add', '.');
+  git(repo, 'commit', '-q', '-m', 'app');
+
+  const app = await electron.launch({
+    args: ['.'],
+    env: { PATH: process.env.PATH ?? '', HOME: process.env.HOME ?? '', SYNAPSE_USER_DATA: userData, SYNAPSE_TEST_QUIET: '1', SYNAPSE_TEST_PATH: fakes.path, SYNAPSE_TEST_PICK_FOLDER: repo },
+    recordVideo: { dir: VIDEO, size: { width: 1440, height: 900 } },
+  });
+  const p = await app.firstWindow();
+  await p.setViewportSize({ width: 1440, height: 900 });
+  const pause = (ms = 900) => p.waitForTimeout(ms);
+
+  await pause(600);
+  await p.getByRole('button', { name: /^English/ }).click();
+  await pause();
+  await p.getByRole('button', { name: 'Connect repository' }).click();
+  await pause(500);
+  await p.getByRole('button', { name: 'Choose local folder…' }).click();
+  await pause();
+  // Open a file: VS Code colours and Seti icons.
+  await p.getByRole('button', { name: 'src', exact: true }).click();
+  await pause(500);
+  await p.getByRole('button', { name: 'EventList.tsx' }).click();
+  await pause(1400);
+  await shot(app, p, 'editor');
+
+  // A task: context, plan, approval, implementation, review, tests.
+  await p.getByRole('textbox', { name: 'Message' }).pressSequentially('Add category filters to the event list', { delay: 25 });
+  await pause(500);
+  await p.getByRole('button', { name: 'Create task' }).click();
+  await pause(1200);
+  await p.getByRole('button', { name: 'Send and plan' }).click();
+  await expect(p.getByRole('region', { name: 'Plan', exact: true })).toBeVisible();
+  await pause(1400);
+  await shot(app, p, 'plan');
+  await p.getByRole('button', { name: 'Approve implementation' }).click();
+  await expect(p.getByText(/uncommitted|not committed|commit/i).first()).toBeVisible({ timeout: 30_000 });
+  await pause(1500);
+  await shot(app, p, 'workbench-dark');
+  await p.getByRole('tab', { name: 'Changes' }).click();
+  await pause(1500);
+  await shot(app, p, 'changes');
+
+  // Preview the dev server on a phone, two locales side by side.
+  await p.getByRole('tab', { name: 'Preview' }).click();
+  await pause(600);
+  await p.getByRole('textbox', { name: /command/i }).fill('node server.js');
+  await p.getByRole('button', { name: 'Start' }).click();
+  await expect(p.getByText(/Running · http/)).toBeVisible({ timeout: 20_000 });
+  await pause(1500);
+  await shot(app, p, 'preview');
+
+  // Three prototypes.
+  await p.getByRole('tab', { name: 'Prototypes' }).click();
+  await pause(600);
+  await p.getByRole('textbox', { name: 'Brief' }).fill('Weekly events screen');
+  await p.getByRole('combobox', { name: /Provider C/ }).selectOption('codex');
+  await p.getByRole('button', { name: 'Create set' }).click();
+  await pause(600);
+  await p.getByRole('button', { name: /Send and generate/ }).click();
+  await expect(p.getByTestId('variant-C')).toContainText(/Ready/i, { timeout: 30_000 });
+  await pause(1800);
+  await shot(app, p, 'prototypes');
+
+  await p.getByRole('tab', { name: 'Project' }).click();
+  await pause(1500);
+  await shot(app, p, 'project');
+  await p.getByRole('tab', { name: 'Office' }).click();
+  await pause(2500);
+  await shot(app, p, 'office');
+  await app.close();
+  const video = await p.video()?.path();
+  if (video) copyFileSync(video, join('docs', 'media', 'demo.webm'));
+});

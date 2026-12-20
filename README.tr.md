@@ -13,13 +13,15 @@
 
 [Özellikler](#özellikler) · [Demo](#demo) · [Hızlı başlangıç](#hızlı-başlangıç) · [Bir görev nasıl ilerler](#bir-görev-nasıl-ilerler) · [Mimari](#mimari) · [Katkı](#katkı)
 
-![Synapse Studio](docs/screenshots/workbench-dark.png)
+![Synapse Studio](docs/media/banner.svg)
 
 </div>
 
 Synapse Studio, tek bir geliştirici için VS Code tarzında bir çalışma alanıdır. Görevi siz yazarsınız; Claude Code
 planlar, siz onaylarsınız, Claude yeni bir branch'te uygular, Codex review eder, Synapse testlerinizi çalıştırıp
 kanıtı gösterir. Her şey kendi bilgisayarınızda, zaten kullandığınız resmi CLI'larla ve kendi aboneliklerinizle çalışır.
+
+<p align="center"><img src="docs/screenshots/workbench-dark.png" alt="Synapse Studio workbench" width="100%"></p>
 
 > **Durum:** erken aşamada, kullanılabilir ve hızla gelişiyor. Birincil hedef Apple Silicon'lı macOS; Windows ve
 > Linux derlemeleri var ama daha az test edildi. Geri bildirim ve pull request'ler çok değerli.

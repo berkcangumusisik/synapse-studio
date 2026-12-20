@@ -476,7 +476,7 @@
   "packet.models": "Claude: {claude} · Codex: {codex}",
   "answer.title": "Answer",
   "altplan.title": "{agent} plan",
-  "altplan.merged": "Merged plan",
+  "altplan.merged": "Merged",
   "altplan.choose": "Use this plan",
   "critique.title": "{agent} critique",
   "l10n.title": "Localization audit",

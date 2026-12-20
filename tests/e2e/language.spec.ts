@@ -130,7 +130,7 @@ test('approved task runs implement → review → tests and shows evidence, diff
   await expect(page.getByText(/synapse\/etkinlik-listesine-filtre-ekle-.* branch'indeki değişiklikler/)).toBeVisible({ timeout: 20000 });
   await expect(page.getByRole('region', { name: 'Codex review · 1. tur' })).toContainText('İsim Türkçe');
   await expect(page.getByRole('region', { name: 'Testler: ' + repo.split('/').pop() })).toContainText('Geçti');
-  await expect(page.getByTestId('limits-codex')).toContainText('Kısa pencere');
+  await expect(page.getByTestId('limits-codex')).toContainText('Kısa dönem');
   await expect(page.getByTestId('agent-claude')).toContainText('Abonelik: claude.ai / max');
   await page.screenshot({ path: join(SHOTS, '04-task-ready-tr.png') });
 
@@ -188,7 +188,7 @@ test('settings dialog exposes language, reply language, theme and motion', async
   await expect(dialog.getByTestId('storage-recordings')).toContainText('dosya');
   await dialog.getByRole('checkbox').first().check();
   await dialog.getByRole('button', { name: 'Silinecekleri göster' }).click();
-  await expect(dialog.getByRole('alertdialog')).toContainText('Yalnızca uygulamanın kendi klasörleri');
+  await expect(dialog.getByRole('alertdialog')).toContainText('Aşağıdaki uygulama klasörlerinden');
   await dialog.getByRole('button', { name: 'Sil' }).click();
   await dialog.getByRole('combobox', { name: 'Tema' }).selectOption('dark');
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');

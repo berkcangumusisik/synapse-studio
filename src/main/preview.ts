@@ -45,6 +45,12 @@ export class PreviewManager {
     return this.entries.get(id)?.view.webContents;
   }
 
+  /** Where a preview is drawn in the window, for tests and the README demo recorder. */
+  bounds(id: string): { x: number; y: number; width: number; height: number; visible: boolean } | undefined {
+    const view = this.entries.get(id)?.view;
+    return view ? { ...view.getBounds(), visible: view.getVisible() } : undefined;
+  }
+
   owns(contents: WebContents): boolean {
     return [...this.entries.values()].some((e) => e.view.webContents === contents);
   }

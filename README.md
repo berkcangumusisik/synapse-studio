@@ -13,13 +13,15 @@
 
 [Features](#features) · [Demo](#demo) · [Quick start](#quick-start) · [How it works](#how-a-task-runs) · [Architecture](#architecture) · [Contributing](#contributing)
 
-![Synapse Studio](docs/screenshots/workbench-dark.png)
+![Synapse Studio](docs/media/banner.svg)
 
 </div>
 
 Synapse Studio is a VS Code-style workbench for one developer. You describe a task; Claude Code plans it,
 you approve, Claude builds on a fresh branch, Codex reviews, Synapse runs your tests and shows the evidence.
 Everything runs on your machine with the official CLIs you already use, on your own subscriptions.
+
+<p align="center"><img src="docs/screenshots/workbench-dark.png" alt="Synapse Studio workbench" width="100%"></p>
 
 > **Status:** early, usable, moving fast. macOS on Apple Silicon is the primary target; Windows and Linux
 > builds exist but are less tested. Feedback and pull requests are very welcome.

@@ -476,7 +476,7 @@
   "packet.models": "Claude: {claude} · Codex: {codex}",
   "answer.title": "Yanıt",
   "altplan.title": "{agent} planı",
-  "altplan.merged": "Birleştirilmiş plan",
+  "altplan.merged": "Birleştirilmiş",
   "altplan.choose": "Bu planı kullan",
   "critique.title": "{agent} eleştirisi",
   "l10n.title": "Yerelleştirme denetimi",

@@ -21,7 +21,8 @@
     "package": "npm run build && electron-builder",
     "release:check": "node scripts/release-check.mjs release",
     "license:check": "node scripts/license-check.mjs",
-    "test:package": "playwright test --config playwright.package.config.ts"
+    "test:package": "playwright test --config playwright.package.config.ts",
+    "demo:record": "electron-vite build && playwright test -c playwright.demo.config.ts && node scripts/demo-media.mjs"
   },
   "engines": {
     "node": ">=22.13"
@@ -50,5 +51,5 @@
     "vite": "^8.4.4",
     "vitest": "^5.1.2"
   },
-  "author": "Berkcan Gümüşışık"
+  "author": "Berkcan G\u00fcm\u00fc\u015f\u0131\u015f\u0131k"
 }

@@ -63,7 +63,7 @@ test('acceptance: export only concepts A and C as an English PDF with no notes, 
   expect(text).toContain('Event screen concepts');
   expect(text).toContain('Etkinlik ekranı · A');
   expect(text).toContain('Etkinlik ekranı · C');
-  expect(text).toContain('Made with Synapse Studio');
+  expect(text).toContain('Created with Synapse Studio');
   for (const forbidden of ['· B', 'Özel not', 'Ayşe', 'zayıf', '/Users', '/private', '/var/folders', 'session', 'claude', 'codex', 'Abonelik']) expect(text, forbidden).not.toContain(forbidden);
 
   // Embedded objects and raw bytes: exactly two screenshots, no paths or file URLs.
@@ -115,7 +115,7 @@ test('offline HTML demo, PNG with crop and redaction, and document preview', asy
   await p.getByRole('combobox', { name: 'Biçim' }).selectOption('html');
   await p.getByRole('textbox', { name: 'Başlık' }).fill('Demo');
   await p.getByRole('button', { name: 'Son önizlemeyi hazırla' }).click();
-  const findings = p.getByRole('region', { name: 'Kişisel veri ve secret taraması' });
+  const findings = p.getByRole('region', { name: 'Kişisel veri ve gizli bilgi taraması' });
   await expect(findings).toContainText('E-posta');
   await findings.getByRole('checkbox', { name: 'Karart' }).check();
   await p.getByRole('button', { name: 'Karartmaları uygula' }).click();
