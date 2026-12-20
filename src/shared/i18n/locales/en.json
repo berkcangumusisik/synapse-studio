@@ -540,5 +540,6 @@
   "office.you": "You",
   "office.meeting": "Meeting",
   "office.bench": "Test bench",
-  "office.lounge": "Lounge"
+  "office.lounge": "Lounge",
+  "office.board": "ACTIVE TASK"
 }
