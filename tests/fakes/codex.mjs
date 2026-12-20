@@ -59,9 +59,10 @@ async function runTurn(params) {
   log({ kind: 'file_change_decision', decision: decision?.decision });
   if (decision?.decision === 'accept') writeFileSync(target, config.writeContent ?? 'x');
   const reviews = config.reviews ?? [{ summary: 'Sorun yok.', findings: [] }];
-  const review = reviews[Math.min(round, reviews.length - 1)];
+  const review = text.includes('Return the full plan as your final message') ? (config.plan ?? 'Codex planı') : text.includes('Critique this plan') ? (config.critique ?? 'Codex eleştirisi') : text.includes('approved plan. Implement it now') ? (config.doneText ?? 'Uyguladım.') : reviews[Math.min(round, reviews.length - 1)];
   out({ method: 'thread/tokenUsage/updated', params: { tokenUsage: { last: { inputTokens: 100, cachedInputTokens: 50, outputTokens: 10 } } } });
-  out({ method: 'item/completed', params: { item: { type: 'agentMessage', id: `msg-${round}`, text: JSON.stringify(review) } } });
+  if (decision?.decision === 'accept') out({ method: 'item/completed', params: { item: { ...item, status: 'completed' } } });
+  out({ method: 'item/completed', params: { item: { type: 'agentMessage', id: `msg-${round}`, text: typeof review === 'string' ? review : JSON.stringify(review) } } });
   out({ method: 'turn/completed', params: { turn: { id: `turn-${round}`, status: 'completed', error: null } } });
 }
 

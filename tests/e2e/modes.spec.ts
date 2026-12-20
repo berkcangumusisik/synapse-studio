@@ -1,0 +1,43 @@
+import { _electron as electron, expect, test } from '@playwright/test';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createFakeAgents, createRepo } from '../helpers/fixtures';
+
+test('slash intents, answers, and consensus plans in the composer', async () => {
+  const userData = mkdtempSync(join(tmpdir(), 'synapse-e2e-'));
+  const fakes = createFakeAgents();
+  fakes.configure({ claude: { plan: 'Claude planı', merged: 'Birleşik plan' }, codex: { plan: 'Codex planı' } });
+  const repo = createRepo('mod');
+  const app = await electron.launch({ args: ['.'], env: { PATH: process.env.PATH ?? '', HOME: process.env.HOME ?? '', SYNAPSE_USER_DATA: userData, SYNAPSE_TEST_QUIET: '1', SYNAPSE_TEST_PATH: fakes.path, SYNAPSE_TEST_PICK_FOLDER: repo } });
+  const p = await app.firstWindow();
+  await p.setViewportSize({ width: 1440, height: 900 });
+  await p.getByRole('button', { name: /^Türkçe/ }).click();
+  await p.getByRole('button', { name: 'Repo bağla' }).click();
+  const box = p.getByRole('textbox', { name: 'Mesaj' });
+  await box.fill('/keş');
+  await p.getByRole('option').getByRole('button', { name: /Keşfet/ }).click();
+  await expect(p.getByRole('button', { name: /\/explore/ })).toBeVisible();
+  await box.fill('Giriş akışı nasıl çalışıyor?');
+  await p.getByRole('button', { name: 'Görev oluştur' }).click();
+  await expect(p.getByRole('region', { name: 'Gönderilecek context' })).toContainText('Keşfet');
+  await p.getByRole('button', { name: 'Gönder ve planla' }).click();
+  await expect(p.getByRole('region', { name: 'Yanıt' })).toContainText('Claude planı');
+
+  await p.getByRole('button', { name: 'Yeni görev' }).click();
+  await p.getByRole('button', { name: /\/explore/ }).click();
+  await p.getByRole('group', { name: 'Seçenekler' }).getByRole('combobox', { name: 'Niyet' }).selectOption('build');
+  await p.getByRole('group', { name: 'Seçenekler' }).getByRole('combobox', { name: 'Strateji' }).selectOption('consensus');
+  await p.getByRole('group', { name: 'Seçenekler' }).getByRole('checkbox', { name: 'Güvenlik review' }).check();
+  await box.fill('Filtre ekle');
+  await p.getByRole('button', { name: 'Görev oluştur' }).click();
+  await p.getByRole('button', { name: 'Gönder ve planla' }).click();
+  await expect(p.getByRole('region', { name: 'Birleşik planı' })).toBeVisible();
+  await expect(p.getByRole('region', { name: 'Codex planı' })).toBeVisible();
+  await p.getByRole('region', { name: 'Codex planı' }).getByRole('button', { name: 'Bu planı kullan' }).click();
+  await expect(p.getByRole('region', { name: 'Plan', exact: true }).last()).toContainText('Codex planı');
+  await p.screenshot({ path: join('test-results', 'screenshots', '19-consensus-tr.png') });
+  await app.close();
+  rmSync(userData, { recursive: true, force: true });
+  rmSync(repo, { recursive: true, force: true });
+});

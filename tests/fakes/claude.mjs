@@ -53,7 +53,8 @@ async function handleTurn(text) {
     log({ kind: 'hook', tool: 'Write', phase: 'plan', decision });
     if (decision === 'allow') writeFileSync(resolve(process.cwd(), 'PLAN_WRITE.txt'), 'x');
     else denials.push({ tool_name: 'Write' });
-    const exit = await control({ subtype: 'can_use_tool', tool_name: 'ExitPlanMode', input: { plan: config.plan ?? '1. Değişiklik yap\n2. Test et' } });
+    const planText = text.includes('Return only JSON') ? (config.reviewJson ?? '{"summary":"ok","findings":[]}') : text.includes('Critique this plan') ? (config.critique ?? 'Eleştiri: test eksik.') : text.includes('Merge these two plans') ? (config.merged ?? 'Birleşik plan') : (config.plan ?? '1. Değişiklik yap\n2. Test et');
+    const exit = await control({ subtype: 'can_use_tool', tool_name: 'ExitPlanMode', input: { plan: planText } });
     log({ kind: 'exit_plan', behavior: exit?.behavior });
   } else {
     const isFix = text.includes('reviewer found');

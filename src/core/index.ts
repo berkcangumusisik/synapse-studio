@@ -78,6 +78,7 @@ const handlers: Handlers = {
   'tasks.approve': async ({ taskId }) => (await ready, await engine.approve(taskId), null),
   'tasks.cancel': ({ taskId }) => (engine.cancel(taskId), null),
   'tasks.acceptFindings': ({ taskId }) => (engine.acceptFindings(taskId), null),
+  'tasks.choosePlan': ({ taskId, agent }) => (engine.choosePlan(taskId, agent), null),
   'tasks.diff': ({ taskId }) => engine.diffs(taskId),
   'tasks.resume': async ({ taskId }) => (await ready, await engine.resume(taskId), null),
   'index.status': () => store.listRepositories().map((r) => projectIndex.status(r.id)),

@@ -6,6 +6,7 @@ import type { Preferences } from '@shared/types';
 import { DEFAULT_PREFERENCES, LOCALES } from '@shared/types';
 import type { Repository, Task, TaskEvent, TaskEventData, TaskState } from '@shared/tasks';
 import type { AgentId, ProviderLimits } from '@shared/agents';
+import { DEFAULT_MODE, type TaskMode } from '@shared/modes';
 
 const MIGRATIONS: string[] = [
   `CREATE TABLE preferences (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -77,6 +78,9 @@ const MIGRATIONS: string[] = [
      created_at TEXT NOT NULL,
      updated_at TEXT NOT NULL
    );`,
+  `ALTER TABLE tasks ADD COLUMN mode TEXT NOT NULL DEFAULT '{}';
+   ALTER TABLE tasks ADD COLUMN alt_plans TEXT NOT NULL DEFAULT '[]';
+   CREATE TABLE visual_baselines (key TEXT PRIMARY KEY, png BLOB NOT NULL, width INTEGER NOT NULL, height INTEGER NOT NULL, created_at TEXT NOT NULL);`,
 ];
 
 interface TaskRow {
@@ -96,6 +100,8 @@ interface TaskRow {
   base_commits: string;
   workstreams: string;
   interrupted_phase: string | null;
+  mode: string;
+  alt_plans: string;
 }
 
 export interface TaskRecord extends Task {
@@ -121,6 +127,8 @@ const toTask = (r: TaskRow): TaskRecord => ({
   baseCommits: JSON.parse(r.base_commits || '{}') as Record<string, string>,
   workstreams: JSON.parse(r.workstreams || '[]') as Task['workstreams'],
   interruptedPhase: (r.interrupted_phase as Task['interruptedPhase']) ?? null,
+  mode: { ...DEFAULT_MODE, ...(JSON.parse(r.mode || '{}') as Partial<TaskMode>) },
+  altPlans: JSON.parse(r.alt_plans || '[]') as Task['altPlans'],
 });
 
 export class Store {
@@ -232,12 +240,12 @@ export class Store {
     return row ? toTask(row) : undefined;
   }
 
-  createTask(input: { title: string; prompt: string; repoIds: string[]; responseLanguage: string }): TaskRecord {
+  createTask(input: { title: string; prompt: string; repoIds: string[]; responseLanguage: string; mode?: TaskMode }): TaskRecord {
     const id = randomUUID();
     const now = new Date().toISOString();
     this.db
-      .prepare('INSERT INTO tasks (id, title, status, created_at, updated_at, prompt, repo_ids, response_language) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
-      .run(id, input.title, 'draft', now, now, input.prompt, JSON.stringify(input.repoIds), input.responseLanguage);
+      .prepare('INSERT INTO tasks (id, title, status, created_at, updated_at, prompt, repo_ids, response_language, mode) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+      .run(id, input.title, 'draft', now, now, input.prompt, JSON.stringify(input.repoIds), input.responseLanguage, JSON.stringify(input.mode ?? DEFAULT_MODE));
     return this.getTask(id)!;
   }
 
@@ -252,6 +260,7 @@ export class Store {
       baseCommits: Record<string, string>;
       workstreams: Task['workstreams'];
       interruptedPhase: Task['interruptedPhase'];
+      altPlans: Task['altPlans'];
     }>,
   ): TaskRecord {
     const columns: Record<string, string> = {
@@ -263,6 +272,7 @@ export class Store {
       baseCommits: 'base_commits',
       workstreams: 'workstreams',
       interruptedPhase: 'interrupted_phase',
+      altPlans: 'alt_plans',
     };
     const sets: string[] = ['updated_at = ?'];
     const values: (string | number | null)[] = [new Date().toISOString()];
@@ -270,7 +280,7 @@ export class Store {
       const column = columns[key];
       if (!column || value === undefined) continue;
       sets.push(`${column} = ?`);
-      values.push(key === 'baseCommits' || key === 'workstreams' ? JSON.stringify(value) : (value as string | number | null));
+      values.push(['baseCommits', 'workstreams', 'altPlans'].includes(key) ? JSON.stringify(value) : (value as string | number | null));
     }
     this.db.prepare(`UPDATE tasks SET ${sets.join(', ')} WHERE id = ?`).run(...values, id);
     return this.getTask(id)!;

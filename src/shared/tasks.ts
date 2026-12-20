@@ -1,6 +1,7 @@
 // Repository, task and event types shared by core and renderer.
 import type { AgentId } from './agents';
 import type { ResponseLanguage } from './types';
+import type { TaskMode } from './modes';
 
 export interface Repository {
   id: string;
@@ -54,6 +55,9 @@ export interface Task {
   workstreams: Workstream[];
   /** Set when the app stopped mid-task; Resume continues from here. */
   interruptedPhase: 'implementing' | 'fixing' | 'reviewing' | 'testing' | null;
+  mode: TaskMode;
+  /** Arena/debate/consensus: the competing plans; the chosen one is in the task's plan. */
+  altPlans: { agent: AgentId | 'merged'; text: string }[];
   createdAt: string;
   updatedAt: string;
   fixture: boolean;
@@ -102,6 +106,8 @@ export interface ContextPacket {
   folders: string[];
   prompt: string;
   replyLanguage: string;
+  mode?: TaskMode;
+  models?: { claude: string; codex: string };
   /** Paths only; the agent reads them itself if it needs to. */
   suggestedFiles?: { repo: string; path: string }[];
   /** Memory entries included in the prompt, shown so the user can see exactly what goes out. */
@@ -116,6 +122,9 @@ export type TaskEventData =
   | { kind: 'workstreams'; streams: { name: string; paths: string[] }[] }
   | { kind: 'external_edit'; path: string; owned: boolean }
   | { kind: 'resumed'; phase: string }
+  | { kind: 'alt_plan'; agent: AgentId | 'merged'; text: string }
+  | { kind: 'critique'; agent: AgentId; text: string }
+  | { kind: 'answer'; agent: AgentId; text: string }
   | { kind: 'plan'; text: string }
   | { kind: 'preflight'; results: PreflightResult[] }
   | { kind: 'branch'; repo: string; branch: string; action: string }

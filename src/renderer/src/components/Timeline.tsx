@@ -90,6 +90,17 @@ function EventView({ data, task }: { data: TaskEventData; task: Task }) {
               </ul>
             </>
           )}
+          {data.packet.mode && (
+            <p className="hint">
+              {t('packet.mode', {
+                intent: t(`intent.${data.packet.mode.intent}` as MessageKey),
+                strategy: t(`strategy.${data.packet.mode.strategy}` as MessageKey),
+                preset: t(`preset.${data.packet.mode.preset}` as MessageKey),
+              })}
+              {data.packet.mode.roles.length > 0 && ` · ${data.packet.mode.roles.map((r) => t(`role.${r}` as MessageKey)).join(', ')}`}
+            </p>
+          )}
+          {data.packet.models && <p className="hint">{t('packet.models', data.packet.models)}</p>}
           <p className="hint">{t('packet.language', { language: data.packet.replyLanguage === 'Turkish' ? LOCALE_NAMES.tr : data.packet.replyLanguage === 'English' ? LOCALE_NAMES.en : data.packet.replyLanguage })}</p>
           <details>
             <summary>{t('packet.prompt')}</summary>
@@ -141,6 +152,33 @@ function EventView({ data, task }: { data: TaskEventData; task: Task }) {
               </li>
             ))}
           </ul>
+        </section>
+      );
+    case 'answer':
+      return (
+        <section className="card card--plan" aria-label={t('answer.title')}>
+          <h3>{t('answer.title')}</h3>
+          <pre className="prose prose--plan">{data.text}</pre>
+        </section>
+      );
+    case 'alt_plan':
+      return (
+        <section className="card" aria-label={t('altplan.title', { agent: data.agent === 'merged' ? t('altplan.merged') : t(`agent.${data.agent}`) })}>
+          <h3>
+            {t('altplan.title', { agent: data.agent === 'merged' ? t('altplan.merged') : t(`agent.${data.agent}`) })}
+            {task.state === 'awaiting_approval' && <ChoosePlan task={task} agent={data.agent} />}
+          </h3>
+          <details>
+            <summary className="hint">{data.text.slice(0, 120)}…</summary>
+            <pre className="prose prose--plan">{data.text}</pre>
+          </details>
+        </section>
+      );
+    case 'critique':
+      return (
+        <section className="card" aria-label={t('critique.title', { agent: t(`agent.${data.agent}`) })}>
+          <h3>{t('critique.title', { agent: t(`agent.${data.agent}`) })}</h3>
+          <p className="prose">{data.text}</p>
         </section>
       );
     case 'workstreams':
@@ -245,6 +283,15 @@ function EventView({ data, task }: { data: TaskEventData; task: Task }) {
     default:
       return task ? null : null;
   }
+}
+
+function ChoosePlan({ task, agent }: { task: Task; agent: string }) {
+  const { t } = useI18n();
+  return (
+    <button type="button" className="button button--small" onClick={() => void window.synapse.request('tasks.choosePlan', { taskId: task.id, agent })}>
+      {t('altplan.choose')}
+    </button>
+  );
 }
 
 function TaskActions({ task, studio }: { task: Task; studio: Studio }) {

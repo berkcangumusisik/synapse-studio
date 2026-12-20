@@ -4,6 +4,8 @@ import { LOCALE_NAMES } from '@shared/i18n';
 import { ACTIVE_STATES } from '@shared/tasks';
 import { useI18n } from '../i18n';
 import type { Studio } from '../studio';
+import { DEFAULT_MODE, type TaskMode } from '@shared/modes';
+import { ModeOptions, SlashMenu } from './ModePicker';
 
 interface Props {
   ref?: Ref<HTMLTextAreaElement>;
@@ -17,9 +19,11 @@ interface Props {
 export function Composer({ ref, draft, onDraftChange, prefs, onPrefsChange, studio }: Props) {
   const { t } = useI18n();
   const task = studio.selectedTask;
-  const mode: 'create' | 'revise' | 'busy' =
+  const kind: 'create' | 'revise' | 'busy' =
     !task || ['planned', 'ready', 'failed', 'cancelled'].includes(task.state) ? 'create' : task.state === 'awaiting_approval' ? 'revise' : 'busy';
   const [repoIds, setRepoIds] = useState<string[]>([]);
+  const [mode, setMode] = useState<TaskMode>(DEFAULT_MODE);
+  const slash = mode && /^\/\S*$/.test(draft) ? draft : null;
   useEffect(() => {
     // Default to the first repository; drop repositories that were disconnected.
     setRepoIds((prev) => {
@@ -28,11 +32,11 @@ export function Composer({ ref, draft, onDraftChange, prefs, onPrefsChange, stud
     });
   }, [studio.repos]);
 
-  const canSubmit = draft.trim().length > 0 && (mode === 'revise' || (mode === 'create' && repoIds.length > 0));
+  const canSubmit = draft.trim().length > 0 && !slash && (kind === 'revise' || (kind === 'create' && repoIds.length > 0));
 
   const submit = async () => {
     if (!canSubmit) return;
-    const ok = mode === 'create' ? await studio.createTask(draft, repoIds, prefs.responseLanguage) : await studio.revise(task!.id, draft);
+    const ok = kind === 'create' ? await studio.createTask(draft, repoIds, prefs.responseLanguage, mode) : await studio.revise(task!.id, draft);
     if (ok) onDraftChange('');
   };
 
@@ -45,7 +49,16 @@ export function Composer({ ref, draft, onDraftChange, prefs, onPrefsChange, stud
         void submit();
       }}
     >
-      {mode === 'create' && studio.repos.length > 0 && (
+      {kind === 'create' && slash !== null && (
+        <SlashMenu
+          query={slash}
+          onPick={(intent) => {
+            setMode((m) => ({ ...m, intent }));
+            onDraftChange('');
+          }}
+        />
+      )}
+      {kind === 'create' && studio.repos.length > 0 && (
         <fieldset className="composer__repos">
           <legend className="sr-only">{t('composer.repos')}</legend>
           {studio.repos.map((repo) => (
@@ -69,7 +82,7 @@ export function Composer({ ref, draft, onDraftChange, prefs, onPrefsChange, stud
         className="composer__input"
         rows={3}
         value={draft}
-        placeholder={mode === 'revise' ? t('composer.revisePlaceholder') : t('composer.placeholder')}
+        placeholder={kind === 'revise' ? t('composer.revisePlaceholder') : t('composer.placeholder')}
         onChange={(event) => onDraftChange(event.target.value)}
         onKeyDown={(event) => {
           if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
@@ -79,6 +92,7 @@ export function Composer({ ref, draft, onDraftChange, prefs, onPrefsChange, stud
         }}
       />
       <div className="composer__bar">
+        {kind === 'create' && <ModeOptions mode={mode} onChange={setMode} />}
         <label className="composer__field">
           <span>{t('response.label')}</span>
           <select
@@ -96,10 +110,10 @@ export function Composer({ ref, draft, onDraftChange, prefs, onPrefsChange, stud
           </select>
         </label>
         <span id="response-hint" className="hint composer__hint">
-          {mode === 'busy' && task && ACTIVE_STATES.includes(task.state) ? t('composer.busy') : t('response.hint')}
+          {kind === 'busy' && task && ACTIVE_STATES.includes(task.state) ? t('composer.busy') : t('response.hint')}
         </span>
         <button type="submit" className="button button--primary" disabled={!canSubmit} aria-describedby={canSubmit ? undefined : 'send-disabled'}>
-          {mode === 'revise' ? t('composer.revise') : t('composer.create')}
+          {kind === 'revise' ? t('composer.revise') : t('composer.create')}
         </button>
         <span id="send-disabled" className="sr-only">
           {t('composer.sendDisabled')}

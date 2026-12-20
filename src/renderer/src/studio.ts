@@ -5,6 +5,7 @@ import type { AgentsSnapshot, CoreEventMessage, ResponseLanguage } from '@shared
 import type { AgentStatus, ProviderLimits } from '@shared/agents';
 import type { Repository, Task, TaskEvent } from '@shared/tasks';
 import type { IndexStatus, Memory } from '@shared/project';
+import type { TaskMode } from '@shared/modes';
 import type { DevServerStatus, PrototypeSet } from '@shared/preview';
 
 const MAX_TERMINAL = 200_000;
@@ -32,8 +33,9 @@ export interface Studio {
   connectRepo(): Promise<void>;
   updateRepo(id: string, patch: { testCommand?: string | null }): Promise<void>;
   removeRepo(id: string): Promise<void>;
-  createTask(prompt: string, repoIds: string[], responseLanguage: ResponseLanguage): Promise<boolean>;
+  createTask(prompt: string, repoIds: string[], responseLanguage: ResponseLanguage, mode?: TaskMode): Promise<boolean>;
   act(action: 'startPlanning' | 'planOnly' | 'approve' | 'cancel' | 'acceptFindings' | 'resume', taskId: string): Promise<void>;
+  choosePlan(taskId: string, agent: string): Promise<void>;
   revise(taskId: string, feedback: string): Promise<boolean>;
 }
 
@@ -165,8 +167,8 @@ export function useStudio(): Studio {
       await guard(() => api.request('repos.remove', { id }));
       setRepos((prev) => prev.filter((r) => r.id !== id));
     },
-    async createTask(prompt, repoIds, responseLanguage) {
-      const task = await guard(() => api.request('tasks.create', { prompt, repoIds, responseLanguage }));
+    async createTask(prompt, repoIds, responseLanguage, mode) {
+      const task = await guard(() => api.request('tasks.create', { prompt, repoIds, responseLanguage, mode }));
       if (!task) return false;
       setTasks((prev) => [task, ...prev.filter((t) => t.id !== task.id)]);
       setSelectedId(task.id);
@@ -176,6 +178,9 @@ export function useStudio(): Studio {
     },
     async act(action, taskId) {
       await guard(() => api.request(`tasks.${action}`, { taskId }));
+    },
+    async choosePlan(taskId, agent) {
+      await guard(() => api.request('tasks.choosePlan', { taskId, agent }));
     },
     async revise(taskId, feedback) {
       return (await guard(() => api.request('tasks.revise', { taskId, feedback }))) !== undefined;

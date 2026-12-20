@@ -28,6 +28,7 @@ import type { Repository, RepoDiff, Task, TaskEvent } from './tasks';
 import type { IndexStatus, Memory, MemoryKind, SearchHit } from './project';
 import type { DevServerStatus, PrototypeSet, VariantKey } from './preview';
 import type { ExportItem, ExportSection } from './export';
+import type { TaskMode } from './modes';
 
 export interface CoreInfo {
   sqliteVersion: string;
@@ -51,7 +52,8 @@ export interface CoreMethods {
   'repos.remove': { params: { id: string }; result: null };
   'tasks.list': { params: undefined; result: Task[] };
   'tasks.events': { params: { taskId: string }; result: TaskEvent[] };
-  'tasks.create': { params: { prompt: string; repoIds: string[]; responseLanguage: ResponseLanguage }; result: Task };
+  'tasks.create': { params: { prompt: string; repoIds: string[]; responseLanguage: ResponseLanguage; mode?: TaskMode }; result: Task };
+  'tasks.choosePlan': { params: { taskId: string; agent: string }; result: null };
   'tasks.startPlanning': { params: { taskId: string }; result: null };
   'tasks.revise': { params: { taskId: string; feedback: string }; result: null };
   'tasks.planOnly': { params: { taskId: string }; result: null };
@@ -102,7 +104,7 @@ export type AnyCoreMethods = CoreMethods & CoreInternalMethods;
 export const CORE_METHODS: readonly CoreMethod[] = [
   'prefs.get', 'prefs.set', 'core.info', 'agents.status', 'agents.refresh', 'repos.list', 'repos.update', 'repos.remove',
   'tasks.list', 'tasks.events', 'tasks.create', 'tasks.startPlanning', 'tasks.revise', 'tasks.planOnly', 'tasks.approve',
-  'tasks.cancel', 'tasks.acceptFindings', 'tasks.diff', 'tasks.resume', 'index.status', 'index.update', 'index.search',
+  'tasks.cancel', 'tasks.acceptFindings', 'tasks.diff', 'tasks.resume', 'tasks.choosePlan', 'index.status', 'index.update', 'index.search',
   'memory.list', 'memory.create', 'memory.update', 'memory.confirm', 'memory.delete', 'servers.list', 'servers.start',
   'servers.stop', 'locales.detect', 'prototypes.list', 'prototypes.create', 'prototypes.generate', 'prototypes.regenerate',
   'prototypes.combine', 'prototypes.note', 'prototypes.choose', 'prototypes.stop', 'prototypes.delete', 'prototypes.entry',

@@ -13,9 +13,13 @@ import { ClaudeSession, type ClaudeResult, type ToolPolicy } from './agents/clau
 import { CodexAppServer, codexLimitsFromResponse, withTimeout } from './agents/codex';
 import { branchSlug, diffAgainst, enterTaskBranch, preflight, type GitRunner } from './git';
 import { owns, parseWorkstreams, WriteGuard } from './ownership';
+import type { CodexFileChange } from './agents/codex';
+import { ANSWER_INTENTS, INTENT_PROMPTS, PRESET_SETTINGS, ROLES, type TaskMode } from '@shared/modes';
+import { realpathSync } from 'node:fs';
 import { buildPolicy } from './agents/policy';
 
 export const MAX_REVIEW_ROUNDS = 2;
+type TurnResult = { ok: true; text: string } | { ok: false; reason: string; blocked: boolean };
 const LANGUAGE_NAMES: Record<Locale, string> = { tr: 'Turkish', en: 'English' };
 
 
@@ -119,13 +123,13 @@ export class TaskEngine {
   // ---- public actions ------------------------------------------------------------------------
 
   /** Creates a draft and shows exactly what the first model call will contain. Nothing is sent yet. */
-  create(input: { prompt: string; repoIds: string[]; responseLanguage: ResponseLanguage }): TaskRecord {
+  create(input: { prompt: string; repoIds: string[]; responseLanguage: ResponseLanguage; mode?: TaskMode }): TaskRecord {
     const prompt = input.prompt.trim();
     if (!prompt) throw new Error('empty_prompt');
     const repoIds = input.repoIds.filter((id) => this.store.getRepository(id));
     if (repoIds.length === 0) throw new Error('no_repository');
     const title = prompt.split('\n')[0]!.slice(0, 80);
-    const task = this.store.createTask({ title, prompt, repoIds, responseLanguage: input.responseLanguage });
+    const task = this.store.createTask({ title, prompt, repoIds, responseLanguage: input.responseLanguage, mode: input.mode });
     this.event(task.id, { kind: 'user_message', text: prompt });
     const claude = this.agents.list().find((a) => a.id === 'claude');
     const repos = this.repos(task);
@@ -137,6 +141,8 @@ export class TaskEngine {
       replyLanguage: this.replyLanguage(task.responseLanguage),
       suggestedFiles: this.context?.suggestFiles(task, repos) ?? [],
       memories: this.context?.memories(task, repos) ?? [],
+      mode: task.mode,
+      models: { claude: `${this.cfg(task).claudeModel ?? 'default'} · ${this.cfg(task).claudeEffort}`, codex: `${this.cfg(task).codexModel ?? 'default'} · ${this.cfg(task).codexEffort}` },
     };
     this.event(task.id, { kind: 'context_packet', packet });
     this.emit('task', task);
@@ -149,7 +155,19 @@ export class TaskEngine {
     const packet = this.store.listEvents(taskId).find((e) => e.data.kind === 'context_packet')?.data;
     // The prompt that is sent is the one the user saw, verbatim.
     const prompt = packet?.kind === 'context_packet' ? packet.packet.prompt : this.planPrompt(task);
+    if (task.mode.intent === 'review') return void this.runReviewOnly(task);
     this.runPlanning(task, prompt, undefined);
+  }
+
+  /** Arena, debate and consensus: use another of the competing plans. */
+  choosePlan(taskId: string, agent: string): void {
+    const task = this.requireState(taskId, ['awaiting_approval']);
+    const chosen = task.altPlans.find((p) => p.agent === agent);
+    if (!chosen) throw new Error('plan_not_found');
+    const streams = parseWorkstreams(chosen.text, this.repos(task)) ?? [];
+    this.event(taskId, { kind: 'plan', text: chosen.text });
+    const next = this.store.updateTask(taskId, { plan: chosen.text, workstreams: streams });
+    this.emit('task', next);
   }
 
   revise(taskId: string, feedback: string): void {
@@ -237,26 +255,49 @@ export class TaskEngine {
     return task;
   }
 
-  private planPrompt(task: Task): string {
+  /** Effective models and limits: engine overrides (tests, smoke runs) first, then the task's preset. */
+  private cfg(task: Task) {
+    const p = PRESET_SETTINGS[task.mode.preset] ?? PRESET_SETTINGS.balanced;
+    return {
+      claudeModel: this.options.claudeModel ?? (p.claudeModel || undefined),
+      claudeEffort: this.options.claudeEffort ?? p.claudeEffort,
+      codexModel: this.options.codexModel,
+      codexEffort: this.options.codexEffort ?? p.codexEffort,
+      reviewRounds: p.reviewRounds,
+    };
+  }
+
+  private rolesText(task: Task): string[] {
+    const roles = ROLES.filter((r) => task.mode.roles.includes(r.id));
+    return roles.length ? ['Roles for this task:', ...roles.map((r) => `- ${r.instructions} Expected output: ${r.expectedOutput} Done when: ${r.doneWhen}`)] : [];
+  }
+
+  private planPrompt(task: Task, forAgent: AgentId = 'claude'): string {
     const repos = this.repos(task);
     const suggested = this.context?.suggestFiles(task, repos) ?? [];
     const memories = this.context?.memories(task, repos) ?? [];
+    const answer = ANSWER_INTENTS.includes(task.mode.intent);
+    const finish = answer
+      ? ['Answer in plain text as your final message. Do not plan an implementation and do not call ExitPlanMode.']
+      : [
+          'Write a concise plan: goal, files to change, steps, risks and how to test.',
+          'End the plan with a fenced code block in the language `synapse-workstreams` containing JSON {"workstreams":[{"name":"…","files":["path", "folder/"]}]}.',
+          repos.length > 1 ? 'Prefix each path with its repository name and a slash.' : 'Paths are relative to the repository root.',
+          'Use one workstream, unless the work splits cleanly into exactly two independent groups that share no file; package manifests and lockfiles belong to one group only.',
+          forAgent === 'claude' ? 'When the plan is ready, call ExitPlanMode with the full plan.' : 'Return the full plan as your final message.',
+        ];
     return [
-      'You are planning a change for the user in Synapse Studio. Do not modify any files and do not run commands.',
+      'You are working for the user in Synapse Studio. Do not modify any files and do not run commands.',
+      INTENT_PROMPTS[task.mode.intent],
+      ...this.rolesText(task),
       `Repositories you may read: ${repos.map((r) => `${r.name} (${r.path}, base branch ${r.baseBranch})`).join('; ')}.`,
       ...(suggested.length ? [`Files the local index suggests may be relevant: ${suggested.map((f) => `${f.repo}/${f.path}`).join(', ')}.`] : []),
       ...(memories.length ? ['Project notes the user keeps for this work:', ...memories.map((m) => `- (${m.kind}) ${m.text}`)] : []),
       '',
       `Task: ${task.prompt}`,
       '',
-      'Write a concise plan: goal, files to change, steps, risks and how to test.',
-      'End the plan with a fenced code block in the language `synapse-workstreams` containing JSON {"workstreams":[{"name":"…","files":["path", "folder/"]}]}.',
-      repos.length > 1
-        ? 'Prefix each path with its repository name and a slash.'
-        : 'Paths are relative to the repository root.',
-      'Use one workstream, unless the work splits cleanly into exactly two independent groups that share no file; package manifests and lockfiles belong to one group only.',
-      'When the plan is ready, call ExitPlanMode with the full plan.',
-      `Reply and write the plan in ${this.replyLanguage(task.responseLanguage)}.`,
+      ...finish,
+      `Reply in ${this.replyLanguage(task.responseLanguage)}.`,
     ].join('\n');
   }
 
@@ -270,8 +311,8 @@ export class TaskEngine {
     ];
   }
 
-  private implementPrompt(task: Task): string {
-    return ['The user approved the plan. Implement it now.', ...this.implementRules(task)].join('\n');
+  private implementPrompt(task: TaskRecord): string {
+    return ['The user approved the plan. Implement it now.', ...this.rolesText(task), ...(task.mode.strategy === 'cross-swap' ? [`Approved plan:\n${task.plan ?? ''}`] : []), ...this.implementRules(task)].join('\n');
   }
 
   private async prepareBranches(task: TaskRecord): Promise<boolean> {
@@ -319,7 +360,7 @@ export class TaskEngine {
 
   private startClaude(
     task: TaskRecord,
-    opts: { mode: 'plan' | 'implement'; text: string; resume?: string; fork?: boolean; stream?: Workstream | null; streams?: Workstream[]; guard?: WriteGuard | null },
+    opts: { mode: 'plan' | 'implement'; text: string; resume?: string; fork?: boolean; stream?: Workstream | null; streams?: Workstream[]; guard?: WriteGuard | null; ephemeral?: boolean },
     onDone: (result: ClaudeResult, plan: string | null, session: ClaudeSession) => void,
     onLost: (reason: string) => void,
   ): ClaudeSession | null {
@@ -337,8 +378,8 @@ export class TaskEngine {
       resumeSessionId: opts.resume,
       forkSession: opts.fork,
       addDirs: repos.slice(1).map((r) => r.path),
-      model: this.options.claudeModel,
-      effort: this.options.claudeEffort,
+      model: this.cfg(task).claudeModel,
+      effort: this.cfg(task).claudeEffort,
       onWritten: (_tool, input) => {
         const target = String(input.file_path ?? input.notebook_path ?? '');
         if (target) opts.guard?.afterWrite(target);
@@ -349,7 +390,7 @@ export class TaskEngine {
     let finished = false;
 
     session.on('init', ({ sessionId }: { sessionId: string | null }) => {
-      if (sessionId && opts.mode === 'plan') this.store.updateTask(task.id, { claudeSession: sessionId });
+      if (sessionId && opts.mode === 'plan' && !opts.ephemeral) this.store.updateTask(task.id, { claudeSession: sessionId });
     });
     session.on('text', (t: string) => this.event(task.id, { kind: 'agent_text', agent: 'claude', text: label ? `[${label}] ${t}` : t }));
     session.on('tool', (t: { name: string; summary: string; decision: 'allow' | 'deny' }) => this.event(task.id, { kind: 'tool', agent: 'claude', ...t, ...(label ? { stream: label } : {}) }));
@@ -383,6 +424,13 @@ export class TaskEngine {
         const current = this.store.getTask(task.id)!;
         const planText = plan ?? (result.isError ? null : result.text.trim() || null);
         if (!planText) return this.fail(task.id, result.text || 'no_plan');
+        if (ANSWER_INTENTS.includes(current.mode.intent)) {
+          // Ask, explore, research…: the answer is the result; nothing to approve or write.
+          this.event(task.id, { kind: 'answer', agent: 'claude', text: planText });
+          this.setState(current, 'planned', { plan: planText });
+          return;
+        }
+        if (['arena', 'debate', 'consensus'].includes(current.mode.strategy)) return void this.competePlans(current, planText);
         const streams = parseWorkstreams(planText, this.repos(current)) ?? [];
         this.event(task.id, { kind: 'plan', text: planText });
         if (streams.length) this.event(task.id, { kind: 'workstreams', streams });
@@ -398,6 +446,7 @@ export class TaskEngine {
 
   /** Runs one implementer, or one per workstream in parallel, then hands over to review. */
   private async runImplementers(task: TaskRecord, phase: 'implementing' | 'fixing', text: string): Promise<void> {
+    if (task.mode.strategy === 'cross-swap') return this.runCodexImplementer(task, phase, text);
     const streams: (Workstream | null)[] = phase === 'implementing' && task.workstreams.length > 1 ? task.workstreams : [null];
     task = this.setState(task, phase, { interruptedPhase: null });
     const run = this.runFor(task.id);
@@ -459,96 +508,32 @@ export class TaskEngine {
 
   private async runReview(task: TaskRecord): Promise<void> {
     task = this.setState(task, 'reviewing', { interruptedPhase: null });
-    const executable = this.gate(task.id, 'codex');
-    if (!executable) {
-      this.running.delete(task.id);
-      this.setState(task, 'blocked', { interruptedPhase: 'reviewing' });
-      return;
-    }
     const diffs = await this.diffs(task.id);
-    const repos = this.repos(task);
-    // The reviewer is read-only by Synapse's decision: every file change and command approval is declined.
-    const server = new CodexAppServer(executable, repos[0]!.path, this.agents.env(), { onFileChange: () => false, onCommand: () => false });
-    const run = this.runFor(task.id);
-    run.codex = server;
-    let finalText = '';
-    let stoppedFor: string | null = null;
-    try {
-      await withTimeout(server.initialize(), 20000);
-      // Limits are read before any model call; no thread is started if included usage is not available.
-      const limits = codexLimitsFromResponse(await withTimeout(server.request('account/rateLimits/read', {}), 20000));
-      this.agents.updateLimits(limits);
-      if (limits.blockedReason) {
-        this.event(task.id, { kind: 'stopped', agent: 'codex', reason: limits.blockedReason });
-        server.stop();
-        this.running.delete(task.id);
-        this.setState(task, 'blocked', { interruptedPhase: 'reviewing' });
-        return;
-      }
-      server.on('notification', (method: string, params: Record<string, unknown>) => {
-        if (method === 'account/rateLimits/updated') {
-          const next = codexLimitsFromResponse({ rateLimits: params.rateLimits, ordinaryUsageAllowed: limits.includedUsageAllowed });
-          this.agents.updateLimits(next);
-          if (next.blockedReason) {
-            stoppedFor = next.blockedReason;
-            server.stop();
-          }
-        }
-        if (method === 'item/completed') {
-          const item = params.item as { type?: string; text?: string } | undefined;
-          if (item?.type === 'agentMessage' && typeof item.text === 'string') finalText = item.text;
-        }
-        if (method === 'thread/tokenUsage/updated') {
-          const total = ((params.tokenUsage as Record<string, unknown> | undefined)?.last ?? {}) as Record<string, number>;
-          if (total.inputTokens !== undefined) this.event(task.id, { kind: 'usage', agent: 'codex', input: total.inputTokens ?? 0, output: total.outputTokens ?? 0, cacheRead: total.cachedInputTokens ?? 0, cacheWrite: 0 });
-        }
-      });
-      const done = new Promise<void>((resolve, reject) => {
-        server.on('notification', (method: string, params: Record<string, unknown>) => {
-          if (method === 'turn/completed') {
-            const turn = params.turn as { status?: string; error?: unknown } | undefined;
-            if (turn?.status === 'completed') resolve();
-            else reject(new Error(`review_turn_${turn?.status ?? 'unknown'}`));
-          }
-        });
-        server.on('exit', () => reject(new Error(stoppedFor ?? 'codex_exited')));
-      });
-      const thread = await withTimeout(
-        server.request<{ thread: { id: string } }>('thread/start', {
-          cwd: repos[0]!.path,
-          approvalPolicy: 'untrusted',
-          sandbox: 'read-only',
-          ephemeral: true,
-          ...(this.options.codexModel ? { model: this.options.codexModel } : {}),
-          ...(this.options.codexEffort ? { config: { model_reasoning_effort: this.options.codexEffort } } : {}),
-        }),
-        30000,
-      );
-      await server.request('turn/start', { threadId: thread.thread.id, input: [{ type: 'text', text: this.reviewPrompt(task, diffs), text_elements: [] }], outputSchema: REVIEW_SCHEMA });
-      await withTimeout(done, 15 * 60 * 1000);
-    } catch (err) {
-      server.stop();
-      if (run.cancelled) return;
+    const prompt = this.reviewPrompt(task, diffs);
+    // Cross review: the agent that did not implement reviews. Both reviewers are read-only.
+    const swap = task.mode.strategy === 'cross-swap';
+    const result = swap
+      ? await this.claudeText(task, `${prompt}\n\nReturn only JSON: {"summary": string, "findings": [{"severity": "critical"|"major"|"minor"|"nit", "file": string, "line": number|null, "evidence": string, "impact": string, "fix": string}]}`)
+      : await this.codexTurn(task, prompt, { sandbox: 'read-only', outputSchema: REVIEW_SCHEMA });
+    const run = this.running.get(task.id);
+    if (run?.cancelled) return;
+    if (!result.ok) {
       this.running.delete(task.id);
-      if (stoppedFor) {
-        this.event(task.id, { kind: 'stopped', agent: 'codex', reason: stoppedFor });
-        this.setState(this.store.getTask(task.id)!, 'blocked', { interruptedPhase: 'reviewing' });
-        return;
-      }
-      return this.fail(task.id, `review_failed: ${err instanceof Error ? err.message : String(err)}`);
+      if (result.blocked) return void this.setState(this.store.getTask(task.id)!, 'blocked', { interruptedPhase: 'reviewing' });
+      return this.fail(task.id, `review_failed: ${result.reason}`);
     }
-    server.stop();
-    run.codex = undefined;
-    if (run.cancelled) return;
-
-    const parsed = parseReview(finalText);
+    const parsed = parseReview(result.text);
     if (!parsed) return this.fail(task.id, 'review_unparseable');
     const current = this.store.getTask(task.id)!;
     this.event(task.id, { kind: 'review', round: current.reviewRound, summary: parsed.summary, findings: parsed.findings });
     lastReviewSummary.set(task.id, parsed.summary);
+    if (current.mode.intent === 'review') {
+      this.running.delete(task.id);
+      return void this.setState(current, 'planned');
+    }
     const blocking = parsed.findings.filter((f) => f.severity === 'critical' || f.severity === 'major');
     if (blocking.length === 0) return void this.runTests(current);
-    if (current.reviewRound >= MAX_REVIEW_ROUNDS) {
+    if (current.reviewRound >= this.cfg(current).reviewRounds) {
       this.running.delete(task.id);
       this.setState(current, 'needs_decision');
       return;
@@ -561,6 +546,207 @@ export class TaskEngine {
       ...this.implementRules(next),
     ].join('\n\n');
     void this.runImplementers(next, 'fixing', text);
+  }
+
+  /** Review intent: review the working tree against HEAD; nothing is implemented. */
+  private async runReviewOnly(task: TaskRecord): Promise<void> {
+    const baseCommits: Record<string, string> = {};
+    for (const repo of this.repos(task)) {
+      const head = (await this.git(['rev-parse', 'HEAD'], repo.path)).stdout.trim();
+      if (head) baseCommits[repo.id] = head;
+    }
+    void this.runReview(this.store.updateTask(task.id, { baseCommits }));
+  }
+
+  /** One read-only Claude turn that returns text (critique, merge, review); does not replace the plan session. */
+  private claudeText(task: TaskRecord, prompt: string): Promise<TurnResult> {
+    return new Promise((resolve) => {
+      const started = this.startClaude(
+        task,
+        { mode: 'plan', text: prompt, ephemeral: true },
+        (result, plan) => resolve(result.isError ? { ok: false, reason: result.text || 'claude_error', blocked: false } : { ok: true, text: plan ?? result.text }),
+        (reason) => resolve({ ok: false, reason, blocked: ['paid_usage', 'limit_reached', 'included_usage_unavailable', 'paid_billing_source'].includes(reason) }),
+      );
+      if (!started) resolve({ ok: false, reason: 'claude_unavailable', blocked: true });
+    });
+  }
+
+  /** One Codex turn on the first repository. Limits are read before the model is called. */
+  private async codexTurn(
+    task: TaskRecord,
+    prompt: string,
+    opts: { sandbox: 'read-only'; outputSchema?: unknown; onFileChange?: (changes: CodexFileChange[]) => boolean; onItem?: (item: Record<string, unknown>) => void },
+  ): Promise<TurnResult> {
+    const executable = this.gate(task.id, 'codex');
+    if (!executable) return { ok: false, reason: 'codex_unavailable', blocked: true };
+    const repos = this.repos(task);
+    const server = new CodexAppServer(executable, repos[0]!.path, this.agents.env(), { onFileChange: opts.onFileChange ?? (() => false), onCommand: () => false });
+    const run = this.runFor(task.id);
+    run.codex = server;
+    let finalText = '';
+    let stoppedFor: string | null = null;
+    const cfg = this.cfg(task);
+    try {
+      await withTimeout(server.initialize(), 20000);
+      const limits = codexLimitsFromResponse(await withTimeout(server.request('account/rateLimits/read', {}), 20000));
+      this.agents.updateLimits(limits);
+      if (limits.blockedReason) {
+        this.event(task.id, { kind: 'stopped', agent: 'codex', reason: limits.blockedReason });
+        server.stop();
+        return { ok: false, reason: limits.blockedReason, blocked: true };
+      }
+      server.on('notification', (method: string, params: Record<string, unknown>) => {
+        if (method === 'account/rateLimits/updated') {
+          const next = codexLimitsFromResponse({ rateLimits: params.rateLimits, ordinaryUsageAllowed: limits.includedUsageAllowed });
+          this.agents.updateLimits(next);
+          if (next.blockedReason) {
+            stoppedFor = next.blockedReason;
+            server.stop();
+          }
+        }
+        if (method === 'item/completed') {
+          const item = params.item as Record<string, unknown> | undefined;
+          if (item?.type === 'agentMessage' && typeof item.text === 'string') finalText = item.text;
+          if (item) opts.onItem?.(item);
+        }
+        if (method === 'thread/tokenUsage/updated') {
+          const total = ((params.tokenUsage as Record<string, unknown> | undefined)?.last ?? {}) as Record<string, number>;
+          if (total.inputTokens !== undefined) this.event(task.id, { kind: 'usage', agent: 'codex', input: total.inputTokens ?? 0, output: total.outputTokens ?? 0, cacheRead: total.cachedInputTokens ?? 0, cacheWrite: 0 });
+        }
+      });
+      const done = new Promise<void>((resolve, reject) => {
+        server.on('notification', (method: string, params: Record<string, unknown>) => {
+          if (method === 'turn/completed') {
+            const turn = params.turn as { status?: string } | undefined;
+            if (turn?.status === 'completed') resolve();
+            else reject(new Error(`turn_${turn?.status ?? 'unknown'}`));
+          }
+        });
+        server.on('exit', () => reject(new Error(stoppedFor ?? 'codex_exited')));
+      });
+      const thread = await withTimeout(
+        server.request<{ thread: { id: string } }>('thread/start', {
+          cwd: repos[0]!.path,
+          // Read-only sandbox in every role: file changes happen only through approvals Synapse checks.
+          approvalPolicy: 'untrusted',
+          sandbox: opts.sandbox,
+          ephemeral: true,
+          ...(cfg.codexModel ? { model: cfg.codexModel } : {}),
+          ...(cfg.codexEffort ? { config: { model_reasoning_effort: cfg.codexEffort } } : {}),
+        }),
+        30000,
+      );
+      await server.request('turn/start', { threadId: thread.thread.id, input: [{ type: 'text', text: prompt, text_elements: [] }], ...(opts.outputSchema ? { outputSchema: opts.outputSchema } : {}) });
+      await withTimeout(done, 20 * 60 * 1000);
+      server.stop();
+      run.codex = undefined;
+      return { ok: true, text: finalText };
+    } catch (err) {
+      server.stop();
+      run.codex = undefined;
+      if (stoppedFor) {
+        this.event(task.id, { kind: 'stopped', agent: 'codex', reason: stoppedFor });
+        return { ok: false, reason: stoppedFor, blocked: true };
+      }
+      return { ok: false, reason: err instanceof Error ? err.message : String(err), blocked: false };
+    }
+  }
+
+  /** Cross review swapped: Codex implements. Each patch is approved only inside scope and if unchanged. */
+  private async runCodexImplementer(task: TaskRecord, phase: 'implementing' | 'fixing', text: string): Promise<void> {
+    task = this.setState(task, phase, { interruptedPhase: null });
+    const run = this.runFor(task.id);
+    const roots = this.repos(task).map((r) => r.path);
+    const policy = buildPolicy({ readRoots: roots, writeRoots: roots });
+    const guard = new WriteGuard(
+      roots,
+      (path, owned) => {
+        this.event(task.id, { kind: 'external_edit', path, owned });
+        if (owned && !run.paused) {
+          run.paused = true;
+          run.codex?.stop();
+        }
+      },
+      (path) => roots.some((r) => path.startsWith(`${r}/`)),
+    );
+    run.guard = guard;
+    guard.watch();
+    const resolveIn = (p: string) => {
+      const abs = p.startsWith('/') ? p : `${roots[0]}/${p}`;
+      try {
+        return realpathSync(abs);
+      } catch {
+        return abs;
+      }
+    };
+    const result = await this.codexTurn(task, text, {
+      sandbox: 'read-only',
+      onFileChange: (changes) => {
+        const ok = changes.every((c) => policy('Write', { file_path: resolveIn(c.path) }).decision === 'allow' && guard.beforeWrite(resolveIn(c.path)));
+        this.event(task.id, { kind: 'tool', agent: 'codex', name: 'apply_patch', summary: `apply_patch ${changes.map((c) => c.path).join(', ')}`, decision: ok ? 'allow' : 'deny' });
+        return ok;
+      },
+      onItem: (item) => {
+        if (item.type === 'fileChange') for (const c of (item.changes as { path: string }[] | undefined) ?? []) guard.afterWrite(resolveIn(c.path));
+        if (item.type === 'agentMessage' && typeof item.text === 'string' && item.text.trim()) this.event(task.id, { kind: 'agent_text', agent: 'codex', text: item.text });
+      },
+    });
+    guard.stop();
+    if (run.cancelled) return;
+    if (run.paused) {
+      this.running.delete(task.id);
+      return void this.setState(this.store.getTask(task.id)!, 'blocked', { interruptedPhase: phase });
+    }
+    if (!result.ok) {
+      this.running.delete(task.id);
+      if (result.blocked) return void this.setState(this.store.getTask(task.id)!, 'blocked', { interruptedPhase: phase });
+      return this.fail(task.id, `implementation_failed: ${result.reason}`);
+    }
+    void this.runReview(this.store.getTask(task.id)!);
+  }
+
+  /** Arena: Codex writes its own plan. Debate: each critiques the other. Consensus: Claude merges them. */
+  private async competePlans(task: TaskRecord, claudePlan: string): Promise<void> {
+    const strategy = task.mode.strategy;
+    const alt: Task['altPlans'] = [{ agent: 'claude', text: claudePlan }];
+    this.event(task.id, { kind: 'alt_plan', agent: 'claude', text: claudePlan });
+    const codex = await this.codexTurn(task, this.planPrompt(task, 'codex'), { sandbox: 'read-only' });
+    if (this.running.get(task.id)?.cancelled) return;
+    if (codex.ok && codex.text.trim()) {
+      alt.push({ agent: 'codex', text: codex.text });
+      this.event(task.id, { kind: 'alt_plan', agent: 'codex', text: codex.text });
+      if (strategy === 'debate' || strategy === 'consensus') {
+        const lang = this.replyLanguage(task.responseLanguage);
+        const critiqueOfCodex = await this.claudeText(task, `Critique this plan from another agent for the same task. Be specific and short. Reply in ${lang}.\n\nTask: ${task.prompt}\n\nPlan:\n${codex.text}`);
+        if (critiqueOfCodex.ok) this.event(task.id, { kind: 'critique', agent: 'claude', text: critiqueOfCodex.text });
+        const critiqueOfClaude = await this.codexTurn(task, `Critique this plan from another agent for the same task. Be specific and short. Reply in ${lang}.\n\nTask: ${task.prompt}\n\nPlan:\n${claudePlan}`, { sandbox: 'read-only' });
+        if (critiqueOfClaude.ok) this.event(task.id, { kind: 'critique', agent: 'codex', text: critiqueOfClaude.text });
+        if (strategy === 'consensus') {
+          const merged = await this.claudeText(
+            task,
+            [
+              'Merge these two plans into one best plan, using the critiques. Keep the synapse-workstreams block at the end.',
+              `Task: ${task.prompt}`,
+              `Plan A (Claude):\n${claudePlan}`,
+              `Plan B (Codex):\n${codex.text}`,
+              critiqueOfCodex.ok ? `Critique of B:\n${critiqueOfCodex.text}` : '',
+              critiqueOfClaude.ok ? `Critique of A:\n${critiqueOfClaude.text}` : '',
+              `Reply in ${lang}. Return the merged plan as your final message; do not call ExitPlanMode.`,
+            ].join('\n\n'),
+          );
+          if (merged.ok && merged.text.trim()) {
+            alt.push({ agent: 'merged', text: merged.text });
+            this.event(task.id, { kind: 'alt_plan', agent: 'merged', text: merged.text });
+          }
+        }
+      }
+    }
+    this.running.delete(task.id);
+    const chosen = alt.find((p) => p.agent === 'merged') ?? alt[0]!;
+    const current = this.store.getTask(task.id)!;
+    const streams = parseWorkstreams(chosen.text, this.repos(current)) ?? [];
+    this.event(task.id, { kind: 'plan', text: chosen.text });
+    this.setState(current, 'awaiting_approval', { plan: chosen.text, workstreams: streams, altPlans: alt });
   }
 
   private reviewPrompt(task: TaskRecord, diffs: RepoDiff[]): string {

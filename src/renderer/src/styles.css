@@ -829,3 +829,13 @@ body.presenting .preview-view { grid-template-columns: 1fr; }
 .device-screen__frame { flex: 1; min-height: 0; overflow: hidden; display: grid; place-items: center; padding: var(--space-3); border-radius: var(--radius-lg); background: var(--bg-panel); }
 .device-screen__img { max-height: calc(100vh - 380px); max-width: 100%; border-radius: 28px; box-shadow: 0 0 0 10px #1b1c20, var(--shadow); user-select: none; }
 .device-screen__img--input { cursor: pointer; touch-action: none; }
+.mode { position: relative; }
+.chip--intent { background: var(--bg-panel); cursor: pointer; }
+.mode__panel { position: absolute; bottom: calc(100% + 8px); left: 0; z-index: 5; width: min(560px, 80vw); display: grid; gap: var(--space-2); padding: var(--space-3); border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--bg-raised); box-shadow: var(--shadow); }
+.mode__panel label { display: flex; justify-content: space-between; gap: var(--space-2); align-items: center; font-size: var(--text-sm); }
+.mode__roles { display: flex; flex-wrap: wrap; gap: var(--space-1); border: 0; padding: 0; margin: 0; }
+.mode__roles legend { font-size: var(--text-sm); color: var(--text-muted); margin-bottom: var(--space-1); }
+.slash { list-style: none; margin: 0; padding: var(--space-1); max-height: 220px; overflow: auto; border-bottom: 1px solid var(--border); }
+.slash__item { width: 100%; text-align: left; border: 0; background: none; padding: var(--space-1) var(--space-2); border-radius: var(--radius-sm); }
+.slash__item:hover { background: var(--bg-hover); }
+.slash__item span { font-family: var(--font-mono); color: var(--text-muted); }

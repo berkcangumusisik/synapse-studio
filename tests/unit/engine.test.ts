@@ -118,7 +118,7 @@ describe('plan only', () => {
     const calls = fakes.calls();
     expect(calls.find((c) => c.agent === 'claude' && c.kind === 'spawn')).toMatchObject({ mode: 'plan' });
     expect(calls.find((c) => c.kind === 'hook' && c.phase === 'plan')).toMatchObject({ decision: 'deny' });
-    expect((calls.find((c) => c.agent === 'claude' && c.kind === 'turn')!.text as string)).toContain('Reply and write the plan in Turkish');
+    expect((calls.find((c) => c.agent === 'claude' && c.kind === 'turn')!.text as string)).toContain('Reply in Turkish');
 
     engine.planOnly(task.id);
     expect(store.getTask(task.id)!.state).toBe('planned');
