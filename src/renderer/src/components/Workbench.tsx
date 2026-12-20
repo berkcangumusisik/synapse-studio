@@ -83,7 +83,7 @@ export function Workbench({ ref, prefs, studio, draft, onDraftChange, onLocaleCh
 
   return (
     <div className="workbench" data-platform={window.synapse.platform}>
-      <TopBar onLocaleChange={(l) => void onLocaleChange(l)} onOpenPalette={() => run('open-command-palette')} onOpenSettings={() => run('open-settings')} />
+      <TopBar task={studio.selectedTask} onLocaleChange={(l) => void onLocaleChange(l)} onOpenPalette={() => run('open-command-palette')} onOpenSettings={() => run('open-settings')} />
       <Group orientation="horizontal" className="workbench__body">
         <Panel id="navigator" panelRef={navigator} defaultSize="18%" minSize="12%" maxSize="35%" collapsible className="pane">
           <Navigator studio={studio} />

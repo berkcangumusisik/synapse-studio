@@ -541,5 +541,11 @@
   "office.meeting": "Toplantı",
   "office.bench": "Test tezgâhı",
   "office.lounge": "Kahve köşesi",
-  "office.board": "AKTİF GÖREV"
+  "office.board": "AKTİF GÖREV",
+  "tools.count": "{count, plural, one {# araç çağrısı} other {# araç çağrısı}}",
+  "tools.denied": "{count} reddedildi",
+  "welcome.title": "Ne yapalım?",
+  "welcome.slash": "mod seç",
+  "welcome.palette": "komutlar",
+  "welcome.send": "gönder"
 }

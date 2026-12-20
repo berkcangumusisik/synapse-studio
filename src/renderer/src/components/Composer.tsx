@@ -32,6 +32,14 @@ export function Composer({ ref, draft, onDraftChange, prefs, onPrefsChange, stud
     });
   }, [studio.repos]);
 
+  useEffect(() => {
+    // Grow with the text up to about ten lines; shrink back when the draft is sent.
+    const el = document.getElementById('composer-input') as HTMLTextAreaElement | null;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${Math.min(el.scrollHeight, 240)}px`;
+  }, [draft]);
+
   const canSubmit = draft.trim().length > 0 && !slash && (kind === 'revise' || (kind === 'create' && repoIds.length > 0));
 
   const submit = async () => {
@@ -80,7 +88,7 @@ export function Composer({ ref, draft, onDraftChange, prefs, onPrefsChange, stud
         id="composer-input"
         ref={ref}
         className="composer__input"
-        rows={3}
+        rows={2}
         value={draft}
         placeholder={kind === 'revise' ? t('composer.revisePlaceholder') : t('composer.placeholder')}
         onChange={(event) => onDraftChange(event.target.value)}
@@ -109,11 +117,12 @@ export function Composer({ ref, draft, onDraftChange, prefs, onPrefsChange, stud
             </option>
           </select>
         </label>
-        <span id="response-hint" className="hint composer__hint">
-          {kind === 'busy' && task && ACTIVE_STATES.includes(task.state) ? t('composer.busy') : t('response.hint')}
+        <span id="response-hint" className="hint composer__hint" title={t('response.hint')}>
+          {kind === 'busy' && task && ACTIVE_STATES.includes(task.state) ? t('composer.busy') : ''}
         </span>
-        <button type="submit" className="button button--primary" disabled={!canSubmit} aria-describedby={canSubmit ? undefined : 'send-disabled'}>
+        <button type="submit" className="button button--primary button--send" disabled={!canSubmit} aria-describedby={canSubmit ? undefined : 'send-disabled'}>
           {kind === 'revise' ? t('composer.revise') : t('composer.create')}
+          <kbd aria-hidden="true">⌘↩</kbd>
         </button>
         <span id="send-disabled" className="sr-only">
           {t('composer.sendDisabled')}

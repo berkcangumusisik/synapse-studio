@@ -12,6 +12,7 @@ import { PrototypesView } from './PrototypesView';
 import { ExportView } from './ExportView';
 import { DocumentsView } from './DocumentsView';
 import { OfficeView } from './OfficeView';
+import { Logo } from './Icon';
 
 const TABS = [
   { id: 'conversation', label: 'center.tab.conversation' },
@@ -75,9 +76,21 @@ export function CenterArea({ draft, onDraftChange, composerRef, prefs, onPrefsCh
           (studio.selectedTask ? (
             <Timeline task={studio.selectedTask} events={studio.events} studio={studio} />
           ) : (
-            <div className="empty empty--center">
-              <p>{t('center.conversation.empty')}</p>
-              {studio.repos.length === 0 && <p className="hint">{t('center.noRepos')}</p>}
+            <div className="welcome">
+              <Logo size={48} />
+              <h2 className="welcome__title">{t('welcome.title')}</h2>
+              <p className="welcome__lead">{studio.repos.length === 0 ? t('center.noRepos') : t('center.conversation.empty')}</p>
+              <ul className="welcome__tips">
+                <li>
+                  <kbd>/</kbd> {t('welcome.slash')}
+                </li>
+                <li>
+                  <kbd>⌘K</kbd> {t('welcome.palette')}
+                </li>
+                <li>
+                  <kbd>⌘↩</kbd> {t('welcome.send')}
+                </li>
+              </ul>
               {studio.error && (
                 <p className="callout callout--error" role="alert">
                   {t('error.title')}: {studio.error}

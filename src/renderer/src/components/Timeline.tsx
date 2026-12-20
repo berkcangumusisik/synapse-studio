@@ -7,6 +7,39 @@ import { useI18n } from '../i18n';
 import type { Studio } from '../studio';
 import { reasonText } from './Inspector';
 import { StateBadge } from './StateBadge';
+import { Avatar, Icon } from './Icon';
+import type { Repository } from '@shared/tasks';
+
+type ToolData = Extract<TaskEventData, { kind: 'tool' }>;
+type UsageData = Extract<TaskEventData, { kind: 'usage' }>;
+type Item = { key: string; data: TaskEventData } | { key: string; tools: ToolData[] } | { key: string; usage: UsageData[] };
+
+/** Collapse runs of tool calls and usage lines so the conversation reads as messages, not logs. */
+export function groupEvents(events: TaskEvent[]): Item[] {
+  const items: Item[] = [];
+  for (const event of events) {
+    const last = items[items.length - 1];
+    if (event.data.kind === 'state') continue;
+    if (event.data.kind === 'tool') {
+      if (last && 'tools' in last) last.tools.push(event.data);
+      else items.push({ key: String(event.id), tools: [event.data] });
+    } else if (event.data.kind === 'usage') {
+      if (last && 'usage' in last) last.usage.push(event.data);
+      else items.push({ key: String(event.id), usage: [event.data] });
+    } else items.push({ key: String(event.id), data: event.data });
+  }
+  return items;
+}
+
+/** Show paths inside a connected repository as repo/relative, including the /private realpath form on macOS. */
+export function shortPaths(text: string, repos: Pick<Repository, 'path' | 'name'>[]): string {
+  let out = text;
+  for (const repo of repos) {
+    const base = repo.path.replace(/^\/private(?=\/)/, '');
+    for (const prefix of [`/private${base}`, base]) out = out.split(`${prefix}/`).join(`${repo.name}/`).split(prefix).join(repo.name);
+  }
+  return out;
+}
 
 export function Timeline({ task, events, studio }: { task: Task; events: TaskEvent[]; studio: Studio }) {
   const { t } = useI18n();
@@ -21,12 +54,23 @@ export function Timeline({ task, events, studio }: { task: Task; events: TaskEve
       <header className="timeline__header">
         <h2 className="timeline__title">{task.title}</h2>
         <StateBadge state={task.state} />
-        {task.branch && <code className="hint">{task.branch}</code>}
+        {task.branch && (
+          <code className="branch-chip">
+            <Icon name="branch" size={12} />
+            {task.branch}
+          </code>
+        )}
       </header>
       <ol className="timeline__list">
-        {events.map((event) => (
-          <li key={event.id} className={`event event--${event.data.kind}`}>
-            <EventView data={event.data} task={task} />
+        {groupEvents(events).map((item) => (
+          <li key={item.key} className={`event event--${'tools' in item ? 'tools' : 'usage' in item ? 'usage' : item.data.kind}`}>
+            {'tools' in item ? (
+              <ToolGroup tools={item.tools} repos={studio.repos} />
+            ) : 'usage' in item ? (
+              <UsageLine usage={item.usage} />
+            ) : (
+              <EventView data={item.data} task={task} repos={studio.repos} />
+            )}
           </li>
         ))}
       </ol>
@@ -41,26 +85,40 @@ export function Timeline({ task, events, studio }: { task: Task; events: TaskEve
   );
 }
 
-function EventView({ data, task }: { data: TaskEventData; task: Task }) {
+function EventView({ data, task, repos }: { data: TaskEventData; task: Task; repos: Repository[] }) {
   const { t, locale } = useI18n();
   switch (data.kind) {
     case 'user_message':
       return (
         <div className="bubble bubble--user">
-          <span className="bubble__who">{t('event.you')}</span>
-          <p className="prose">{data.text}</p>
+          <div className="bubble__body">
+            <span className="bubble__who">{t('event.you')}</span>
+            <p className="prose">{data.text}</p>
+          </div>
+          <Avatar who="user" />
         </div>
       );
     case 'context_packet':
       return (
-        <section className="card" aria-label={t('packet.title')}>
-          <h3>{t('packet.title')}</h3>
+        <section className="card card--packet" aria-label={t('packet.title')}>
+          <details open={task.state === 'draft'} className="packet">
+          <summary className="packet__summary">
+            <h3>{t('packet.title')}</h3>
+            <span className="packet__chips">
+              <span className="chip chip--static">
+                <Icon name="folder" size={12} />
+                {data.packet.folders.length}
+              </span>
+              {data.packet.mode && <span className="chip chip--static">{t(`intent.${data.packet.mode.intent}` as MessageKey)}</span>}
+              {data.packet.billing && <span className="chip chip--static">{data.packet.billing}</span>}
+            </span>
+          </summary>
           <p>{t('packet.body', { billing: data.packet.billing ?? '—' })}</p>
           <h4>{t('packet.folders')}</h4>
           <ul className="mono-list">
             {data.packet.folders.map((f) => (
               <li key={f}>
-                <code>{f}</code>
+                <code title={f}>{shortPaths(f, repos)}</code>
               </li>
             ))}
           </ul>
@@ -106,22 +164,22 @@ function EventView({ data, task }: { data: TaskEventData; task: Task }) {
             <summary>{t('packet.prompt')}</summary>
             <pre className="pre">{data.packet.prompt}</pre>
           </details>
+          </details>
         </section>
       );
     case 'agent_text':
       return (
-        <div className="bubble">
-          <span className="bubble__who">{t(`agent.${data.agent}`)}</span>
-          <p className="prose">{data.text}</p>
+        <div className={`bubble bubble--${data.agent}`}>
+          <Avatar who={data.agent} />
+          <div className="bubble__body">
+            <span className="bubble__who">{t(`agent.${data.agent}`)}</span>
+            <p className="prose">{shortPaths(data.text, repos)}</p>
+          </div>
         </div>
       );
     case 'tool':
       return (
-        <p className={`tool tool--${data.decision}`}>
-          {data.stream && <span className="badge badge--neutral">{data.stream}</span>}
-          <code>{data.summary}</code>
-          {data.decision === 'deny' && <span className="badge badge--error">{t('tool.denied')}</span>}
-        </p>
+        <ToolRow tool={data} repos={repos} />
       );
     case 'plan':
       return (
@@ -254,16 +312,7 @@ function EventView({ data, task }: { data: TaskEventData; task: Task }) {
         <p className="note">{t('tests.none', { repo: data.repo })}</p>
       );
     case 'usage':
-      return (
-        <p className="note">
-          {t('usage.line', {
-            agent: t(`agent.${data.agent}`),
-            input: formatNumber(data.input, locale),
-            output: formatNumber(data.output, locale),
-            cache: formatNumber(data.cacheRead + data.cacheWrite, locale),
-          })}
-        </p>
-      );
+      return <UsageLine usage={[data]} />;
     case 'state':
       return null;
     case 'stopped':
@@ -283,6 +332,57 @@ function EventView({ data, task }: { data: TaskEventData; task: Task }) {
     default:
       return task ? null : null;
   }
+}
+
+function ToolRow({ tool, repos }: { tool: ToolData; repos: Repository[] }) {
+  const { t } = useI18n();
+  const text = shortPaths(tool.summary, repos);
+  return (
+    <p className={`tool tool--${tool.decision}`}>
+      {tool.stream && <span className="badge badge--neutral">{tool.stream}</span>}
+      <code title={text}>{text}</code>
+      {tool.decision === 'deny' && <span className="badge badge--error">{t('tool.denied')}</span>}
+    </p>
+  );
+}
+
+function ToolGroup({ tools, repos }: { tools: ToolData[]; repos: Repository[] }) {
+  const { t } = useI18n();
+  const denied = tools.filter((tool) => tool.decision === 'deny').length;
+  if (tools.length === 1) return <ToolRow tool={tools[0]!} repos={repos} />;
+  return (
+    <details className="tools">
+      <summary className="tools__summary">
+        <Icon name="tool" size={13} />
+        <span>{t('tools.count', { count: tools.length })}</span>
+        {denied > 0 && <span className="badge badge--error">{t('tools.denied', { count: denied })}</span>}
+        <code className="tools__last">{shortPaths(tools[tools.length - 1]!.summary, repos)}</code>
+      </summary>
+      <div className="tools__list">
+        {tools.map((tool, i) => (
+          <ToolRow key={i} tool={tool} repos={repos} />
+        ))}
+      </div>
+    </details>
+  );
+}
+
+function UsageLine({ usage }: { usage: UsageData[] }) {
+  const { t, locale } = useI18n();
+  return (
+    <p className="note note--usage">
+      {usage.map((u, i) => (
+        <span key={i}>
+          {t('usage.line', {
+            agent: t(`agent.${u.agent}`),
+            input: formatNumber(u.input, locale),
+            output: formatNumber(u.output, locale),
+            cache: formatNumber(u.cacheRead + u.cacheWrite, locale),
+          })}
+        </span>
+      ))}
+    </p>
+  );
 }
 
 function ChoosePlan({ task, agent }: { task: Task; agent: string }) {

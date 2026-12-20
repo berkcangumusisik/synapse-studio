@@ -5,6 +5,7 @@ import { formatNumber } from '@shared/i18n';
 import { useI18n } from '../i18n';
 import type { Studio } from '../studio';
 import { StateBadge } from './StateBadge';
+import { Avatar } from './Icon';
 
 export function reasonText(t: ReturnType<typeof useI18n>['t'], reason: string): string {
   const key = `reason.${reason}` as MessageKey;
@@ -21,7 +22,7 @@ export function Inspector({ studio }: { studio: Studio }) {
       <section className="panel__section" aria-labelledby="insp-agents">
         <h2 id="insp-agents" className="panel__heading">
           {t('inspector.agents')}
-          <button type="button" className="button button--ghost button--small" onClick={() => void studio.refreshAgents()} disabled={studio.checkingAgents}>
+          <button type="button" className="button button--ghost button--small panel__action" onClick={() => void studio.refreshAgents()} disabled={studio.checkingAgents}>
             {studio.checkingAgents ? t('agent.checking') : t('agent.refresh')}
           </button>
         </h2>
@@ -67,16 +68,16 @@ export function Inspector({ studio }: { studio: Studio }) {
 function AgentCard({ agent }: { agent: AgentStatus }) {
   const { t } = useI18n();
   return (
-    <div className="agent" data-testid={`agent-${agent.id}`}>
+    <div className="agent" data-testid={`agent-${agent.id}`} title={agent.selected ? `${agent.selected.version ?? ''}\n${agent.selected.realPath}` : undefined}>
       <div className="agent__row">
-        <span className="list__title">{t(`agent.${agent.id}`)}</span>
-        <span className={`badge badge--${agent.billing.ok ? 'ok' : 'error'}`}>{agent.billing.ok ? t('agent.billingOk', { source: agent.billing.source ?? '' }) : reasonText(t, agent.billing.reason ?? 'unknown')}</span>
-      </div>
-      {agent.selected && (
-        <span className="hint agent__path" title={agent.selected.realPath}>
-          {agent.selected.version ?? ''} · {agent.selected.path}
+        <Avatar who={agent.id} />
+        <span className="agent__name">
+          <span className="list__title">{t(`agent.${agent.id}`)}</span>
+          {agent.selected?.version && <span className="hint agent__path">{agent.selected.version.match(/\d+\.\d+[\w.-]*/)?.[0] ?? agent.selected.version}</span>}
         </span>
-      )}
+        <span className={`status-dot status-dot--${agent.billing.ok ? 'ok' : 'error'}`} aria-hidden="true" />
+      </div>
+      <span className={`badge badge--${agent.billing.ok ? 'ok' : 'error'} agent__billing`}>{agent.billing.ok ? t('agent.billingOk', { source: agent.billing.source ?? '' }) : reasonText(t, agent.billing.reason ?? 'unknown')}</span>
     </div>
   );
 }
@@ -85,7 +86,10 @@ function LimitsCard({ agent, limits }: { agent: AgentId; limits: ProviderLimits 
   const { t, formatDate } = useI18n();
   return (
     <div className="limits" data-testid={`limits-${agent}`}>
-      <span className="list__title">{t(`agent.${agent}`)}</span>
+      <span className="limits__title">
+        <Avatar who={agent} />
+        <span className="list__title">{t(`agent.${agent}`)}</span>
+      </span>
       {!limits || limits.windows.length === 0 ? (
         <p className="hint">{agent === 'claude' ? t('limits.unavailable') : t('reason.unknown')}</p>
       ) : (

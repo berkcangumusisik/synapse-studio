@@ -130,6 +130,14 @@ test('approved task runs implement → review → tests and shows evidence, diff
   await page.getByRole('tab', { name: 'Diff' }).click();
   await expect(page.locator('.diff__add').filter({ hasText: '+export const filtre = true;' })).toBeVisible();
   await page.screenshot({ path: join(SHOTS, '05-diff-tr.png') });
+
+  // The same screens in the dark theme, chosen from the command palette.
+  await page.getByRole('button', { name: /Komut paleti/ }).click();
+  await page.keyboard.type('Koyu temayı');
+  await page.keyboard.press('Enter');
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  await page.getByRole('tab', { name: 'Sohbet' }).click();
+  await page.screenshot({ path: join(SHOTS, '04b-task-ready-dark.png') });
   await app.close();
 });
 
