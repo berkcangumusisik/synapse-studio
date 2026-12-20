@@ -38,6 +38,8 @@ export interface ContextProvider {
   suggestFiles(task: Task, repos: Repository[]): { repo: string; path: string }[];
   memories(task: Task, repos: Repository[]): { id: string; kind: string; text: string }[];
   taskFinished(task: TaskRecord, info: { files: { repoId: string; path: string }[]; reviewSummary: string; testsPassed: boolean | null }): void;
+  /** Deterministic localization audit summary, added to Translate tasks. */
+  l10nSummary?(repos: Repository[]): Promise<string>;
 }
 
 interface Running {
@@ -123,6 +125,15 @@ export class TaskEngine {
   // ---- public actions ------------------------------------------------------------------------
 
   /** Creates a draft and shows exactly what the first model call will contain. Nothing is sent yet. */
+  async createWithContext(input: { prompt: string; repoIds: string[]; responseLanguage: ResponseLanguage; mode?: TaskMode }): Promise<TaskRecord> {
+    if (input.mode?.intent === 'translate' && this.context?.l10nSummary) {
+      const repos = input.repoIds.map((id) => this.store.getRepository(id)).filter((r): r is Repository => Boolean(r));
+      const summary = await this.context.l10nSummary(repos);
+      return this.create({ ...input, prompt: `${input.prompt.trim()}\n\nLocalization audit (local, deterministic):\n${summary}` });
+    }
+    return this.create(input);
+  }
+
   create(input: { prompt: string; repoIds: string[]; responseLanguage: ResponseLanguage; mode?: TaskMode }): TaskRecord {
     const prompt = input.prompt.trim();
     if (!prompt) throw new Error('empty_prompt');

@@ -8,6 +8,7 @@ import { TaskEngine } from './tasks';
 import { createGit, currentBranch, detectDevCommand, detectTestCommand, repositoryRoot } from './git';
 import { DevServers, detectLocales } from './dev-servers';
 import { Prototypes } from './prototypes';
+import { audit } from './l10n-audit';
 import type { ExportItem, ExportSection } from '@shared/export';
 import { ProjectIndex } from './project-index';
 import { MemoryStore } from './memory';
@@ -27,6 +28,16 @@ const memory = new MemoryStore(store.db, (repoId, path) => projectIndex.hashOf(r
 const engine = new TaskEngine(store, agents, git, emit, locale, {}, {
   suggestFiles: (task, repos) => projectIndex.search(task.prompt, repos, 6).map((h) => ({ repo: h.repo, path: h.path })),
   memories: (task) => memory.forTask(task.repoIds).map((m) => ({ id: m.id, kind: m.kind, text: m.text })),
+  l10nSummary: async (repos) => {
+    const lines: string[] = [];
+    for (const repo of repos) {
+      const listed = await git(['ls-files', '-co', '--exclude-standard', '-z'], repo.path);
+      const report = audit(repo.path, listed.stdout.split('\0').filter(Boolean));
+      lines.push(`${repo.name}: ${Object.entries(report.counts).map(([k, n]) => `${k} ${n}`).join(', ') || 'no issues'}`);
+      for (const i of report.issues.filter((x) => x.severity !== 'nit').slice(0, 40)) lines.push(`- [${i.kind}] ${i.file}${i.line ? `:${i.line}` : ''} ${i.locale ?? ''} ${i.key ?? ''} ${i.message}`.trim());
+    }
+    return lines.join('\n');
+  },
   taskFinished: (task, info) => {
     // Re-index the changed repositories first so the summary's source hashes match the files.
     void Promise.all(task.repoIds.map((id) => store.getRepository(id)).filter((r) => r !== undefined).map((r) => projectIndex.update(r!))).then(() => {
@@ -70,7 +81,7 @@ const handlers: Handlers = {
   'tasks.list': () => store.listTasks(),
   'tasks.events': ({ taskId }) => store.listEvents(taskId),
   // Actions that may call a model wait for the first agent check, so a fast click never races it.
-  'tasks.create': async (input) => (await ready, engine.create(input)),
+  'tasks.create': async (input) => (await ready, engine.createWithContext(input)),
   'tasks.startPlanning': async ({ taskId }) => (await ready, engine.startPlanning(taskId), null),
   'tasks.revise': async ({ taskId, feedback }) => (await ready, engine.revise(taskId, feedback), null),
   'tasks.planOnly': ({ taskId }) => (engine.planOnly(taskId), null),
@@ -101,6 +112,12 @@ const handlers: Handlers = {
     return devServers.start(repo);
   },
   'servers.stop': ({ repoId }) => (devServers.stop(repoId), null),
+  'l10n.audit': async ({ repoId }) => {
+    const repo = store.getRepository(repoId);
+    if (!repo) throw new Error('repository_not_found');
+    const listed = await git(['ls-files', '-co', '--exclude-standard', '-z'], repo.path);
+    return audit(repo.path, listed.stdout.split('\0').filter(Boolean));
+  },
   'locales.detect': ({ repoId }) =>
     detectLocales((store.db.prepare('SELECT path FROM index_files WHERE repo_id = ?').all(repoId) as { path: string }[]).map((r) => r.path)),
   'prototypes.list': () => prototypes.list(),

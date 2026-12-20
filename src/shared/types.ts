@@ -25,7 +25,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
 
 import type { AgentStatus, AgentId, ProviderLimits } from './agents';
 import type { Repository, RepoDiff, Task, TaskEvent } from './tasks';
-import type { IndexStatus, Memory, MemoryKind, SearchHit } from './project';
+import type { IndexStatus, L10nReport, Memory, MemoryKind, SearchHit } from './project';
 import type { DevServerStatus, PrototypeSet, VariantKey } from './preview';
 import type { ExportItem, ExportSection } from './export';
 import type { TaskMode } from './modes';
@@ -74,6 +74,7 @@ export interface CoreMethods {
   'servers.start': { params: { repoId: string }; result: DevServerStatus };
   'servers.stop': { params: { repoId: string }; result: null };
   'locales.detect': { params: { repoId: string }; result: string[] };
+  'l10n.audit': { params: { repoId: string }; result: L10nReport };
   'prototypes.list': { params: undefined; result: PrototypeSet[] };
   'prototypes.create': {
     params: { brief: string; device: string; locale: string; repoId: string | null; variants: { key: VariantKey; provider: 'claude' | 'codex'; model: string; direction: string }[] };
@@ -106,7 +107,7 @@ export const CORE_METHODS: readonly CoreMethod[] = [
   'tasks.list', 'tasks.events', 'tasks.create', 'tasks.startPlanning', 'tasks.revise', 'tasks.planOnly', 'tasks.approve',
   'tasks.cancel', 'tasks.acceptFindings', 'tasks.diff', 'tasks.resume', 'tasks.choosePlan', 'index.status', 'index.update', 'index.search',
   'memory.list', 'memory.create', 'memory.update', 'memory.confirm', 'memory.delete', 'servers.list', 'servers.start',
-  'servers.stop', 'locales.detect', 'prototypes.list', 'prototypes.create', 'prototypes.generate', 'prototypes.regenerate',
+  'servers.stop', 'locales.detect', 'l10n.audit', 'prototypes.list', 'prototypes.create', 'prototypes.generate', 'prototypes.regenerate',
   'prototypes.combine', 'prototypes.note', 'prototypes.choose', 'prototypes.stop', 'prototypes.delete', 'prototypes.entry',
 ];
 

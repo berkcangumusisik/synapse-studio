@@ -478,5 +478,19 @@
   "altplan.title": "{agent} plan",
   "altplan.merged": "Merged",
   "altplan.choose": "Use this plan",
-  "critique.title": "{agent} critique"
+  "critique.title": "{agent} critique",
+  "l10n.title": "Localization audit",
+  "l10n.run": "Audit",
+  "l10n.none": "No issues",
+  "l10n.kind.missing": "Missing",
+  "l10n.kind.extra": "Extra",
+  "l10n.kind.empty": "Empty",
+  "l10n.kind.untranslated": "Untranslated",
+  "l10n.kind.placeholder": "Placeholder",
+  "l10n.kind.plural": "Plural",
+  "l10n.kind.hardcoded": "Hard-coded",
+  "l10n.kind.casing": "Casing",
+  "l10n.kind.format": "Date/currency",
+  "l10n.kind.rtl": "RTL",
+  "l10n.kind.parse": "Parse error"
 }

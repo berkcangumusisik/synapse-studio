@@ -41,3 +41,20 @@ export interface Memory {
   /** Computed when listed: a source file changed since the memory was written. */
   stale?: boolean;
 }
+
+export interface L10nIssue {
+  severity: 'critical' | 'major' | 'minor' | 'nit';
+  kind: 'missing' | 'extra' | 'empty' | 'untranslated' | 'placeholder' | 'plural' | 'hardcoded' | 'casing' | 'format' | 'rtl' | 'parse';
+  locale?: string;
+  key?: string;
+  file: string;
+  line?: number;
+  message: string;
+}
+
+export interface L10nReport {
+  bundles: { bundle: string; base: string; locales: string[]; keys: number }[];
+  issues: L10nIssue[];
+  counts: Record<string, number>;
+  truncated: boolean;
+}

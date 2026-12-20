@@ -839,3 +839,6 @@ body.presenting .preview-view { grid-template-columns: 1fr; }
 .slash__item { width: 100%; text-align: left; border: 0; background: none; padding: var(--space-1) var(--space-2); border-radius: var(--radius-sm); }
 .slash__item:hover { background: var(--bg-hover); }
 .slash__item span { font-family: var(--font-mono); color: var(--text-muted); }
+.l10n { display: grid; gap: var(--space-2); }
+.l10n__issues { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; max-height: 320px; overflow: auto; font-size: var(--text-sm); }
+.l10n__issues li { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: baseline; }

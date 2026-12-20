@@ -478,5 +478,19 @@
   "altplan.title": "{agent} planı",
   "altplan.merged": "Birleşik",
   "altplan.choose": "Bu planı kullan",
-  "critique.title": "{agent} eleştirisi"
+  "critique.title": "{agent} eleştirisi",
+  "l10n.title": "Yerelleştirme denetimi",
+  "l10n.run": "Denetle",
+  "l10n.none": "Sorun yok",
+  "l10n.kind.missing": "Eksik",
+  "l10n.kind.extra": "Fazla",
+  "l10n.kind.empty": "Boş",
+  "l10n.kind.untranslated": "Çevrilmemiş",
+  "l10n.kind.placeholder": "Yer tutucu",
+  "l10n.kind.plural": "Çoğul",
+  "l10n.kind.hardcoded": "Sabit metin",
+  "l10n.kind.casing": "Büyük/küçük harf",
+  "l10n.kind.format": "Tarih/para",
+  "l10n.kind.rtl": "RTL",
+  "l10n.kind.parse": "Okunamadı"
 }
