@@ -52,11 +52,12 @@ async function runTurn(params) {
   log({ kind: 'turn', round, hasSchema: Boolean(params.outputSchema), text });
   out({ method: 'turn/started', params: { turn: { id: `turn-${round}` } } });
   // The reviewer tries to edit a file; Synapse must decline it.
-  const item = { type: 'fileChange', id: `fc-${round}`, changes: [{ path: resolve(process.cwd(), 'REVIEWER_EDIT.txt'), kind: { type: 'add' }, diff: '+x' }], status: 'inProgress' };
+  const target = config.writeFile ? resolve(process.cwd(), config.writeFile) : resolve(process.cwd(), 'REVIEWER_EDIT.txt');
+  const item = { type: 'fileChange', id: `fc-${round}`, changes: [{ path: target, kind: { type: 'add' }, diff: '+x' }], status: 'inProgress' };
   out({ method: 'item/started', params: { item } });
   const decision = await serverRequest('item/fileChange/requestApproval', { threadId: 'th-1', turnId: `turn-${round}`, itemId: item.id, startedAtMs: Date.now() });
   log({ kind: 'file_change_decision', decision: decision?.decision });
-  if (decision?.decision === 'accept') writeFileSync(resolve(process.cwd(), 'REVIEWER_EDIT.txt'), 'x');
+  if (decision?.decision === 'accept') writeFileSync(target, config.writeContent ?? 'x');
   const reviews = config.reviews ?? [{ summary: 'Sorun yok.', findings: [] }];
   const review = reviews[Math.min(round, reviews.length - 1)];
   out({ method: 'thread/tokenUsage/updated', params: { tokenUsage: { last: { inputTokens: 100, cachedInputTokens: 50, outputTokens: 10 } } } });

@@ -3,7 +3,7 @@
 A local desktop studio that lets one developer plan, approve and review work done by
 Claude Code and OpenAI Codex CLI on their own repositories.
 
-> Status: early development (milestone M3: parallel workstreams, outside-edit protection, local index, memory, resume).
+> Status: early development (milestone M4: device previews and three-variant prototypes).
 
 ## Principles
 
@@ -68,6 +68,20 @@ npm run smoke:real
 - Every allowed write is checked against what Synapse last saw. If a person or another program changes a
   file the agents work on, the task pauses and agents may no longer write that file. Nothing is overwritten.
 - If the app quits mid-task, the task waits for **Resume**, which continues on the same branch.
+
+### Previews and prototypes
+
+- **Dev server previews** start only on request from the repository's dev command, open only loopback URLs
+  and stop with their whole process group. Previews are sandboxed native views: only `127.0.0.1`/`localhost`
+  or the app's own prototypes folder can load; every other request (CDNs, analytics, live APIs) is cancelled.
+- Device presets (phone, Android, 360 px, tablet, desktop), portrait/landscape, light/dark scheme, and a
+  **target locale** per preview (navigator language and Accept-Language), offered from the project's own
+  translation files. Two previews can run side by side in different locales. Changing the target locale asks
+  before reloading the preview; changing the studio language never touches it. Screenshots save as PNG.
+- **Three prototypes**: each variant (A, B, C) gets its own provider, model and design direction and is
+  generated with mock data into an app-owned sandbox folder, never a repository, with no external URLs.
+  Compare side by side, take notes, regenerate one, combine chosen parts into D, choose one and turn it into
+  a normal task.
 
 ### Local project intelligence
 

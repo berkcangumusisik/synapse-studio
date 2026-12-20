@@ -49,7 +49,7 @@ afterEach(() => {
 });
 
 describe('parseWorkstreams', () => {
-  const repo: Repository = { id: 'r', path: '/repo', name: 'app', baseBranch: 'main', testCommand: null, addedAt: '' };
+  const repo: Repository = { id: 'r', path: '/repo', name: 'app', baseBranch: 'main', testCommand: null, devCommand: null, addedAt: '' };
   it('accepts two disjoint workstreams and resolves paths', () => {
     expect(parseWorkstreams(workstreamPlan([{ name: 'UI', files: ['src/ui/'] }, { name: 'API', files: ['src/api.ts', 'package.json'] }]), [repo])).toEqual([
       { name: 'UI', paths: ['/repo/src/ui/'] },

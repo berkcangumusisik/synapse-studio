@@ -20,6 +20,8 @@ export function Dialog({
     if (!dialog) return;
     if (open && !dialog.open) dialog.showModal();
     if (!open && dialog.open) dialog.close();
+    // Native preview views are drawn above the page; hide them while a dialog is open.
+    void window.synapse.preview.hidden(open);
   }, [open]);
   return (
     <dialog

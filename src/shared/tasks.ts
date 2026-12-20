@@ -8,6 +8,8 @@ export interface Repository {
   name: string;
   baseBranch: string;
   testCommand: string | null;
+  /** Starts the project's local dev server (preview). */
+  devCommand: string | null;
   addedAt: string;
 }
 

@@ -1,11 +1,13 @@
 // Core utility process: owns the local database, agent processes and git operations.
 // It has no window and opens no network port. The main process forwards allowlisted requests over parentPort.
-import { basename } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import type { AnyCoreMethods, CoreEventTopic, CoreRequestMessage, CoreResponseMessage, Preferences } from '@shared/types';
 import { Store } from './db';
 import { AgentManager } from './agents/manager';
 import { TaskEngine } from './tasks';
-import { createGit, currentBranch, detectTestCommand, repositoryRoot } from './git';
+import { createGit, currentBranch, detectDevCommand, detectTestCommand, repositoryRoot } from './git';
+import { DevServers, detectLocales } from './dev-servers';
+import { Prototypes } from './prototypes';
 import { ProjectIndex } from './project-index';
 import { MemoryStore } from './memory';
 
@@ -33,6 +35,8 @@ const engine = new TaskEngine(store, agents, git, emit, locale, {}, {
   },
 });
 engine.recoverAfterRestart();
+const devServers = new DevServers(() => agents.env(), (status) => emit('servers', status));
+const prototypes = new Prototypes(store.db, join(dirname(dbPath), 'prototypes'), agents, (id) => store.getRepository(id), (topic, payload) => emit(topic, payload), locale);
 const ready = agents.refresh().catch(() => agents.list());
 for (const repo of store.listRepositories()) void projectIndex.update(repo).catch(() => undefined);
 
@@ -52,7 +56,7 @@ const handlers: Handlers = {
     const root = await repositoryRoot(git, path);
     if (!root) throw new Error('not_a_repository');
     const base = (await currentBranch(git, root)) ?? 'main';
-    const repo = store.addRepository({ path: root, name: basename(root), baseBranch: base, testCommand: detectTestCommand(root) });
+    const repo = store.addRepository({ path: root, name: basename(root), baseBranch: base, testCommand: detectTestCommand(root), devCommand: detectDevCommand(root) });
     void projectIndex.update(repo).catch(() => undefined);
     return repo;
   },
@@ -64,16 +68,17 @@ const handlers: Handlers = {
   },
   'tasks.list': () => store.listTasks(),
   'tasks.events': ({ taskId }) => store.listEvents(taskId),
-  'tasks.create': (input) => engine.create(input),
-  'tasks.startPlanning': ({ taskId }) => (engine.startPlanning(taskId), null),
-  'tasks.revise': ({ taskId, feedback }) => (engine.revise(taskId, feedback), null),
+  // Actions that may call a model wait for the first agent check, so a fast click never races it.
+  'tasks.create': async (input) => (await ready, engine.create(input)),
+  'tasks.startPlanning': async ({ taskId }) => (await ready, engine.startPlanning(taskId), null),
+  'tasks.revise': async ({ taskId, feedback }) => (await ready, engine.revise(taskId, feedback), null),
   'tasks.planOnly': ({ taskId }) => (engine.planOnly(taskId), null),
   // Awaits preflight and branch setup only; implementation continues in the background.
-  'tasks.approve': async ({ taskId }) => (await engine.approve(taskId), null),
+  'tasks.approve': async ({ taskId }) => (await ready, await engine.approve(taskId), null),
   'tasks.cancel': ({ taskId }) => (engine.cancel(taskId), null),
   'tasks.acceptFindings': ({ taskId }) => (engine.acceptFindings(taskId), null),
   'tasks.diff': ({ taskId }) => engine.diffs(taskId),
-  'tasks.resume': async ({ taskId }) => (await engine.resume(taskId), null),
+  'tasks.resume': async ({ taskId }) => (await ready, await engine.resume(taskId), null),
   'index.status': () => store.listRepositories().map((r) => projectIndex.status(r.id)),
   'index.update': ({ repoId }) => {
     const repo = store.getRepository(repoId);
@@ -87,6 +92,26 @@ const handlers: Handlers = {
   'memory.confirm': ({ id }) => notifyMemory(memory.confirm(id) ?? null),
   'memory.delete': ({ id }) => (memory.delete(id), notifyMemory(null)),
   'memory.export': () => memory.exportJson(),
+  'servers.list': () => devServers.list(),
+  'servers.start': ({ repoId }) => {
+    const repo = store.getRepository(repoId);
+    if (!repo) throw new Error('repository_not_found');
+    return devServers.start(repo);
+  },
+  'servers.stop': ({ repoId }) => (devServers.stop(repoId), null),
+  'locales.detect': ({ repoId }) =>
+    detectLocales((store.db.prepare('SELECT path FROM index_files WHERE repo_id = ?').all(repoId) as { path: string }[]).map((r) => r.path)),
+  'prototypes.list': () => prototypes.list(),
+  'prototypes.create': (input) => prototypes.create(input),
+  'prototypes.generate': async ({ id }) => (await ready, prototypes.generate(id), null),
+  'prototypes.regenerate': async ({ id, key, feedback }) => (await ready, prototypes.regenerate(id, key, feedback), null),
+  'prototypes.combine': async ({ id, instructions }) => (await ready, prototypes.combine(id, instructions), null),
+  'prototypes.note': ({ id, key, text }) => prototypes.note(id, key, text),
+  'prototypes.choose': ({ id, key }) => prototypes.choose(id, key),
+  'prototypes.stop': ({ id }) => (prototypes.stop(id), null),
+  'prototypes.delete': ({ id }) => (prototypes.delete(id), null),
+  'prototypes.entry': ({ id, key }) => prototypes.entry(id, key),
+  'prototypes.root': () => prototypes.rootPath,
 };
 
 function notifyMemory<T>(value: T): T {
@@ -108,5 +133,12 @@ port.on('message', async (event: { data: CoreRequestMessage }) => {
   port.postMessage(reply);
 });
 
-process.on('exit', () => store.close());
+process.on('exit', () => {
+  devServers.stopAll();
+  store.close();
+});
+process.on('SIGTERM', () => {
+  devServers.stopAll();
+  process.exit(0);
+});
 port.postMessage({ kind: 'ready' });

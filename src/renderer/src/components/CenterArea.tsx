@@ -7,12 +7,15 @@ import { Composer } from './Composer';
 import { Timeline } from './Timeline';
 import { DiffView } from './DiffView';
 import { ProjectView } from './ProjectView';
+import { PreviewView } from './PreviewView';
+import { PrototypesView } from './PrototypesView';
 
 const TABS = [
   { id: 'conversation', label: 'center.tab.conversation' },
   { id: 'diff', label: 'center.tab.diff' },
   { id: 'project', label: 'center.tab.project' },
   { id: 'preview', label: 'center.tab.preview' },
+  { id: 'prototypes', label: 'center.tab.prototypes' },
 ] as const satisfies readonly { id: string; label: MessageKey }[];
 
 interface Props {
@@ -78,7 +81,16 @@ export function CenterArea({ draft, onDraftChange, composerRef, prefs, onPrefsCh
           ))}
         {active === 'diff' && <DiffView task={studio.selectedTask} />}
         {active === 'project' && <ProjectView studio={studio} />}
-        {active === 'preview' && <p className="empty empty--center">{t('center.preview.empty')}</p>}
+        {active === 'preview' && <PreviewView studio={studio} />}
+        {active === 'prototypes' && (
+          <PrototypesView
+            studio={studio}
+            onUseForTask={(text) => {
+              onDraftChange(text);
+              setActive('conversation');
+            }}
+          />
+        )}
       </div>
       {/* The composer stays mounted on every tab so its draft is never lost. */}
       <Composer ref={composerRef} draft={draft} onDraftChange={onDraftChange} prefs={prefs} onPrefsChange={onPrefsChange} studio={studio} />

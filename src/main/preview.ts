@@ -1,0 +1,166 @@
+// Device previews as sandboxed WebContentsViews placed over the renderer's preview area.
+// A preview may load only a loopback dev server or a file inside the app's prototypes folder; every other
+// request (CDNs, analytics, live APIs, other hosts) is cancelled. No preload, no Node, no permissions.
+import { session, WebContentsView, type BrowserWindow, type WebContents } from 'electron';
+import { pathToFileURL, fileURLToPath } from 'node:url';
+import { resolve } from 'node:path';
+import type { PreviewBounds, PreviewSpec } from '@shared/preview';
+import { DEVICES } from '@shared/preview';
+
+interface Entry {
+  view: WebContentsView;
+  spec: PreviewSpec;
+  box: PreviewBounds | null;
+}
+
+const LOOPBACK = /^(https?|wss?):\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d+)?(\/|$)/i;
+
+export function isAllowedPreviewUrl(url: string, prototypesRoot: string): boolean {
+  if (LOOPBACK.test(url)) return true;
+  if (url.startsWith('file://')) {
+    try {
+      const path = resolve(fileURLToPath(url));
+      return path.startsWith(resolve(prototypesRoot) + '/');
+    } catch {
+      return false;
+    }
+  }
+  return url.startsWith('data:') || url.startsWith('blob:') || url.startsWith('devtools://');
+}
+
+export class PreviewManager {
+  private entries = new Map<string, Entry>();
+  private hidden = false;
+
+  constructor(
+    private window: () => BrowserWindow | undefined,
+    private prototypesRoot: () => string,
+  ) {}
+
+  ids(): string[] {
+    return [...this.entries.keys()];
+  }
+
+  webContents(id: string): WebContents | undefined {
+    return this.entries.get(id)?.view.webContents;
+  }
+
+  owns(contents: WebContents): boolean {
+    return [...this.entries.values()].some((e) => e.view.webContents === contents);
+  }
+
+  async open(id: string, spec: PreviewSpec): Promise<void> {
+    const win = this.window();
+    if (!win) throw new Error('no_window');
+    if (!isAllowedPreviewUrl(spec.url, this.prototypesRoot()) || spec.url.startsWith('data:')) throw new Error('url_not_allowed');
+    let entry = this.entries.get(id);
+    if (!entry) {
+      const partition = `preview-${id}`; // in-memory: nothing persists between runs
+      const ses = session.fromPartition(partition);
+      ses.setPermissionRequestHandler((_wc, _p, cb) => cb(false));
+      ses.setPermissionCheckHandler(() => false);
+      ses.webRequest.onBeforeRequest((details, cb) => cb({ cancel: !isAllowedPreviewUrl(details.url, this.prototypesRoot()) }));
+      const view = new WebContentsView({ webPreferences: { partition, sandbox: true, contextIsolation: true, nodeIntegration: false, webSecurity: true, spellcheck: false } });
+      view.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+      view.webContents.on('will-navigate', (event, url) => {
+        if (!isAllowedPreviewUrl(url, this.prototypesRoot())) event.preventDefault();
+      });
+      view.setBackgroundColor('#ffffff');
+      win.contentView.addChildView(view);
+      entry = { view, spec, box: null };
+      this.entries.set(id, entry);
+      // A renderer must exist before DevTools emulation commands are accepted.
+      await view.webContents.loadURL('about:blank').catch(() => undefined);
+    }
+    entry.spec = spec;
+    entry.view.setVisible(!this.hidden && entry.box !== null);
+    await this.applyEmulation(entry);
+    await entry.view.webContents.loadURL(spec.url).catch(() => undefined);
+    this.layout(entry);
+  }
+
+  /** Locale and theme are applied through DevTools Protocol; a locale change needs a reload to take effect. */
+  async update(id: string, spec: PreviewSpec, reload: boolean): Promise<void> {
+    const entry = this.entries.get(id);
+    if (!entry) return;
+    const urlChanged = spec.url !== entry.spec.url;
+    if (urlChanged && !isAllowedPreviewUrl(spec.url, this.prototypesRoot())) throw new Error('url_not_allowed');
+    entry.spec = spec;
+    await this.applyEmulation(entry);
+    this.layout(entry);
+    if (urlChanged) await entry.view.webContents.loadURL(spec.url).catch(() => undefined);
+    else if (reload) entry.view.webContents.reload();
+  }
+
+  setBox(id: string, box: PreviewBounds | null): void {
+    const entry = this.entries.get(id);
+    if (!entry) return;
+    entry.box = box;
+    this.layout(entry);
+  }
+
+  /** Native views sit above the page, so they hide while a dialog is open. */
+  setHidden(hidden: boolean): void {
+    this.hidden = hidden;
+    for (const entry of this.entries.values()) entry.view.setVisible(!hidden && entry.box !== null);
+  }
+
+  async capture(id: string): Promise<Buffer | null> {
+    const entry = this.entries.get(id);
+    if (!entry) return null;
+    const image = await entry.view.webContents.capturePage();
+    return image.toPNG();
+  }
+
+  close(id: string): void {
+    const entry = this.entries.get(id);
+    if (!entry) return;
+    this.window()?.contentView.removeChildView(entry.view);
+    entry.view.webContents.close();
+    this.entries.delete(id);
+  }
+
+  closeAll(): void {
+    for (const id of [...this.entries.keys()]) this.close(id);
+  }
+
+  private layout(entry: Entry): void {
+    const { box, spec } = entry;
+    if (!box || box.width < 10 || box.height < 10) {
+      entry.view.setVisible(false);
+      return;
+    }
+    const device = DEVICES.find((d) => d.id === spec.device) ?? DEVICES[0]!;
+    const width = spec.landscape ? device.height : device.width;
+    const height = spec.landscape ? device.width : device.height;
+    // Scale the whole device to fit; the page still lays out at the device's CSS width.
+    const scale = Math.min(1, box.width / width, box.height / height);
+    const w = Math.round(width * scale);
+    const h = Math.round(height * scale);
+    entry.view.setBounds({ x: Math.round(box.x + (box.width - w) / 2), y: Math.round(box.y + (box.height - h) / 2), width: w, height: h });
+    entry.view.webContents.setZoomFactor(scale);
+    entry.view.setVisible(!this.hidden);
+  }
+
+  private async applyEmulation(entry: Entry): Promise<void> {
+    const wc = entry.view.webContents;
+    const device = DEVICES.find((d) => d.id === entry.spec.device) ?? DEVICES[0]!;
+    const send = (method: string, params: object) =>
+      Promise.race([wc.debugger.sendCommand(method, params), new Promise((_, reject) => setTimeout(() => reject(new Error(`${method} timed out`)), 3000))]).catch(() => undefined);
+    try {
+      if (!wc.debugger.isAttached()) wc.debugger.attach('1.3');
+    } catch {
+      return; // emulation is best effort; the page still loads
+    }
+    const ua = wc.getUserAgent();
+    await send('Emulation.setLocaleOverride', {}); // clear the previous one
+    await send('Emulation.setLocaleOverride', { locale: entry.spec.locale });
+    await send('Emulation.setUserAgentOverride', { userAgent: ua, acceptLanguage: entry.spec.locale });
+    await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: entry.spec.colorScheme }] });
+    await send('Emulation.setTouchEmulationEnabled', { enabled: device.mobile, maxTouchPoints: device.mobile ? 5 : 0 });
+  }
+}
+
+export function fileUrl(path: string): string {
+  return pathToFileURL(path).href;
+}

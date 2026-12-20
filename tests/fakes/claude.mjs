@@ -58,7 +58,8 @@ async function handleTurn(text) {
   } else {
     const isFix = text.includes('reviewer found');
     const stream = /Your workstream: "([^"]+)"/.exec(text)?.[1];
-    const writes = (isFix ? config.fixWrites : stream ? (config.streamWrites?.[stream] ?? []) : config.writes) ?? [];
+    const variant = /Prototype variant ([A-D])\./.exec(text)?.[1] ?? (text.includes('Combine existing variants') ? 'D' : undefined);
+    const writes = (isFix ? config.fixWrites : stream ? (config.streamWrites?.[stream] ?? []) : variant ? (config.variantWrites?.[variant] ?? []) : config.writes) ?? [];
     if (config.delayMs) await new Promise((r) => setTimeout(r, config.delayMs));
     for (const w of [...writes, ...(isFix ? [] : config.forbiddenWrites ?? [])]) {
       const path = w.path.startsWith('/') ? w.path : resolve(process.cwd(), w.path);

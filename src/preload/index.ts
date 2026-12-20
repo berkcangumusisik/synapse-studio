@@ -33,6 +33,14 @@ const api: SynapseApi = {
   exportMemory() {
     return ipcRenderer.invoke('app:exportMemory') as Promise<string | null>;
   },
+  preview: {
+    open: (id, spec) => ipcRenderer.invoke('preview:open', id, spec),
+    update: (id, spec, reload) => ipcRenderer.invoke('preview:update', id, spec, reload),
+    box: (id, box) => ipcRenderer.invoke('preview:box', id, box),
+    close: (id) => ipcRenderer.invoke('preview:close', id),
+    hidden: (hidden) => ipcRenderer.invoke('preview:hidden', hidden),
+    screenshot: (id, name) => ipcRenderer.invoke('preview:screenshot', id, name),
+  },
 };
 
 contextBridge.exposeInMainWorld('synapse', api);

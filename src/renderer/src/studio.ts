@@ -5,6 +5,7 @@ import type { AgentsSnapshot, CoreEventMessage, ResponseLanguage } from '@shared
 import type { AgentStatus, ProviderLimits } from '@shared/agents';
 import type { Repository, Task, TaskEvent } from '@shared/tasks';
 import type { IndexStatus, Memory } from '@shared/project';
+import type { DevServerStatus, PrototypeSet } from '@shared/preview';
 
 const MAX_TERMINAL = 200_000;
 
@@ -18,6 +19,9 @@ export interface Studio {
   terminal: string;
   error: string | null;
   indexStatus: Record<string, IndexStatus>;
+  servers: Record<string, DevServerStatus>;
+  prototypes: PrototypeSet[];
+  call<M extends Parameters<typeof window.synapse.request>[0]>(method: M, params: Parameters<typeof window.synapse.request<M>>[1]): Promise<Awaited<ReturnType<typeof window.synapse.request<M>>> | undefined>;
   memories: Memory[];
   clearError(): void;
   reindex(repoId: string): Promise<void>;
@@ -45,6 +49,8 @@ export function useStudio(): Studio {
   const [error, setError] = useState<string | null>(null);
   const [indexStatus, setIndexStatus] = useState<Record<string, IndexStatus>>({});
   const [memories, setMemories] = useState<Memory[]>([]);
+  const [servers, setServers] = useState<Record<string, DevServerStatus>>({});
+  const [prototypes, setPrototypes] = useState<PrototypeSet[]>([]);
 
   useEffect(() => {
     void api.request('agents.status', undefined).then(setAgents);
@@ -52,6 +58,8 @@ export function useStudio(): Studio {
     void api.request('tasks.list', undefined).then(setTasks);
     void api.request('index.status', undefined).then((list) => setIndexStatus(Object.fromEntries(list.map((s) => [s.repoId, s]))));
     void api.request('memory.list', undefined).then(setMemories);
+    void api.request('servers.list', undefined).then((list) => setServers(Object.fromEntries(list.map((s) => [s.repoId, s]))));
+    void api.request('prototypes.list', undefined).then(setPrototypes);
     return api.onCoreEvent((event: CoreEventMessage) => {
       switch (event.topic) {
         case 'index': {
@@ -62,6 +70,17 @@ export function useStudio(): Studio {
         case 'memory':
           setMemories(event.payload as Memory[]);
           break;
+        case 'servers': {
+          const status = event.payload as DevServerStatus;
+          setServers((prev) => ({ ...prev, [status.repoId]: status }));
+          break;
+        }
+        case 'prototypes': {
+          const payload = event.payload as PrototypeSet | { deleted: string };
+          if ('deleted' in payload) setPrototypes((prev) => prev.filter((p) => p.id !== payload.deleted));
+          else setPrototypes((prev) => [payload, ...prev.filter((p) => p.id !== payload.id)].sort((a, b) => b.createdAt.localeCompare(a.createdAt)));
+          break;
+        }
         case 'agents':
           setAgents((prev) => ({ agents: event.payload as AgentStatus[], limits: prev?.limits ?? {} }));
           break;
@@ -117,6 +136,9 @@ export function useStudio(): Studio {
     error,
     indexStatus,
     memories,
+    servers,
+    prototypes,
+    call: (method, params) => guard(() => api.request(method, params as never)) as never,
     clearError: () => setError(null),
     async reindex(repoId) {
       await guard(() => api.request('index.update', { repoId }));

@@ -26,6 +26,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
 import type { AgentStatus, AgentId, ProviderLimits } from './agents';
 import type { Repository, RepoDiff, Task, TaskEvent } from './tasks';
 import type { IndexStatus, Memory, MemoryKind, SearchHit } from './project';
+import type { DevServerStatus, PrototypeSet, VariantKey } from './preview';
 
 export interface CoreInfo {
   sqliteVersion: string;
@@ -45,7 +46,7 @@ export interface CoreMethods {
   'agents.status': { params: undefined; result: AgentsSnapshot };
   'agents.refresh': { params: undefined; result: AgentsSnapshot };
   'repos.list': { params: undefined; result: Repository[] };
-  'repos.update': { params: { id: string; testCommand?: string | null; baseBranch?: string }; result: Repository | null };
+  'repos.update': { params: { id: string; testCommand?: string | null; devCommand?: string | null; baseBranch?: string }; result: Repository | null };
   'repos.remove': { params: { id: string }; result: null };
   'tasks.list': { params: undefined; result: Task[] };
   'tasks.events': { params: { taskId: string }; result: TaskEvent[] };
@@ -66,12 +67,30 @@ export interface CoreMethods {
   'memory.update': { params: { id: string; text?: string; pinned?: boolean }; result: Memory | null };
   'memory.confirm': { params: { id: string }; result: Memory | null };
   'memory.delete': { params: { id: string }; result: null };
+  'servers.list': { params: undefined; result: DevServerStatus[] };
+  'servers.start': { params: { repoId: string }; result: DevServerStatus };
+  'servers.stop': { params: { repoId: string }; result: null };
+  'locales.detect': { params: { repoId: string }; result: string[] };
+  'prototypes.list': { params: undefined; result: PrototypeSet[] };
+  'prototypes.create': {
+    params: { brief: string; device: string; locale: string; repoId: string | null; variants: { key: VariantKey; provider: 'claude' | 'codex'; model: string; direction: string }[] };
+    result: PrototypeSet;
+  };
+  'prototypes.generate': { params: { id: string }; result: null };
+  'prototypes.regenerate': { params: { id: string; key: VariantKey; feedback: string }; result: null };
+  'prototypes.combine': { params: { id: string; instructions: string }; result: null };
+  'prototypes.note': { params: { id: string; key: VariantKey; text: string }; result: PrototypeSet };
+  'prototypes.choose': { params: { id: string; key: VariantKey | null }; result: PrototypeSet };
+  'prototypes.stop': { params: { id: string }; result: null };
+  'prototypes.delete': { params: { id: string }; result: null };
+  'prototypes.entry': { params: { id: string; key: VariantKey }; result: string | null };
 }
 
 /** Methods only the main process may call (e.g. after a native folder dialog). */
 export interface CoreInternalMethods {
   'repos.add': { params: { path: string }; result: Repository };
   'memory.export': { params: undefined; result: string };
+  'prototypes.root': { params: undefined; result: string };
 }
 
 export type CoreMethod = keyof CoreMethods;
@@ -82,14 +101,16 @@ export const CORE_METHODS: readonly CoreMethod[] = [
   'prefs.get', 'prefs.set', 'core.info', 'agents.status', 'agents.refresh', 'repos.list', 'repos.update', 'repos.remove',
   'tasks.list', 'tasks.events', 'tasks.create', 'tasks.startPlanning', 'tasks.revise', 'tasks.planOnly', 'tasks.approve',
   'tasks.cancel', 'tasks.acceptFindings', 'tasks.diff', 'tasks.resume', 'index.status', 'index.update', 'index.search',
-  'memory.list', 'memory.create', 'memory.update', 'memory.confirm', 'memory.delete',
+  'memory.list', 'memory.create', 'memory.update', 'memory.confirm', 'memory.delete', 'servers.list', 'servers.start',
+  'servers.stop', 'locales.detect', 'prototypes.list', 'prototypes.create', 'prototypes.generate', 'prototypes.regenerate',
+  'prototypes.combine', 'prototypes.note', 'prototypes.choose', 'prototypes.stop', 'prototypes.delete', 'prototypes.entry',
 ];
 
 export function isCoreMethod(value: unknown): value is CoreMethod {
   return typeof value === 'string' && (CORE_METHODS as readonly string[]).includes(value);
 }
 
-export type CoreEventTopic = 'agents' | 'limits' | 'task' | 'task_event' | 'terminal' | 'index' | 'memory';
+export type CoreEventTopic = 'agents' | 'limits' | 'task' | 'task_event' | 'terminal' | 'index' | 'memory' | 'servers' | 'prototypes';
 
 export interface CoreEventMessage {
   kind: 'event';

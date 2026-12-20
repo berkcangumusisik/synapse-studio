@@ -7,6 +7,8 @@ import { isCoreMethod } from '@shared/types';
 import { startCore, type CoreClient } from './core-client';
 import { buildMenu } from './menu';
 import { applySecurityBaseline, isAllowedAppUrl } from './security';
+import { PreviewManager } from './preview';
+import type { PreviewBounds, PreviewSpec } from '@shared/preview';
 
 app.setName('Synapse Studio');
 // Tests and contributors can point the app at a throwaway data folder; real data is never touched.
@@ -23,6 +25,9 @@ const requestLog: string[] = [];
 let core: CoreClient | undefined;
 let mainWindow: BrowserWindow | undefined;
 let prefs: Preferences | undefined;
+let prototypesRoot = '';
+const previews = new PreviewManager(() => mainWindow, () => prototypesRoot);
+(globalThis as { __synapsePreviews?: PreviewManager }).__synapsePreviews = previews;
 
 const systemLocale = (): Locale => (app.getPreferredSystemLanguages()[0]?.toLowerCase().startsWith('tr') ? 'tr' : 'en');
 const menuLocale = (): Locale => prefs?.locale ?? systemLocale();
@@ -65,6 +70,28 @@ function registerIpc(): void {
     requestLog.push(method);
     if (method === 'prefs.set') return setPreferences((params ?? {}) as Partial<Preferences>);
     return core!.request(method as CoreMethod, params as never);
+  });
+
+  // Previews: the renderer reports where the preview area is; main owns the native views.
+  const trusted = (event: IpcMainInvokeEvent) => {
+    if (!isTrustedSender(event)) throw new Error('Untrusted sender');
+  };
+  ipcMain.handle('preview:open', (event, id: string, spec: PreviewSpec) => (trusted(event), previews.open(String(id), spec)));
+  ipcMain.handle('preview:update', (event, id: string, spec: PreviewSpec, reload: boolean) => (trusted(event), previews.update(String(id), spec, Boolean(reload))));
+  ipcMain.handle('preview:box', (event, id: string, box: PreviewBounds | null) => (trusted(event), previews.setBox(String(id), box)));
+  ipcMain.handle('preview:close', (event, id: string) => (trusted(event), previews.close(String(id))));
+  ipcMain.handle('preview:hidden', (event, hidden: boolean) => (trusted(event), previews.setHidden(Boolean(hidden))));
+  ipcMain.handle('preview:screenshot', async (event, id: string, name: string) => {
+    trusted(event);
+    const png = await previews.capture(String(id));
+    if (!png || !mainWindow) return null;
+    const safe = String(name).replace(/[^\p{L}\p{N}._-]+/gu, '-').slice(0, 80) || 'preview';
+    const target = process.env.SYNAPSE_TEST_SAVE_PATH
+      ? { canceled: false, filePath: process.env.SYNAPSE_TEST_SAVE_PATH }
+      : await dialog.showSaveDialog(mainWindow, { defaultPath: `${safe}.png`, filters: [{ name: 'PNG', extensions: ['png'] }] });
+    if (target.canceled || !target.filePath) return null;
+    await writeFile(target.filePath, png);
+    return target.filePath;
   });
 
   // Memory backup: saved where the user chooses; nothing else is written.
@@ -122,12 +149,13 @@ function createWindow(): BrowserWindow {
 }
 
 app.whenReady().then(async () => {
-  applySecurityBaseline(devServerUrl);
+  applySecurityBaseline(devServerUrl, (contents) => previews.owns(contents));
   core = await startCore({
     dbPath: join(app.getPath('userData'), 'synapse.db'),
     onEvent: (event) => mainWindow?.webContents.send('core:event', event),
   });
   registerIpc();
+  prototypesRoot = await core.request('prototypes.root', undefined);
   applyPreferences(await core.request('prefs.get', undefined));
   refreshMenu();
   mainWindow = createWindow();
@@ -141,4 +169,7 @@ app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit();
 });
 
-app.on('will-quit', () => core?.stop());
+app.on('will-quit', () => {
+  previews.closeAll();
+  core?.stop();
+});

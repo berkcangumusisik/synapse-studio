@@ -64,6 +64,19 @@ const MIGRATIONS: string[] = [
    );
    CREATE VIRTUAL TABLE index_fts USING fts5(repo_id UNINDEXED, path, content, tokenize = 'unicode61 remove_diacritics 2');
    CREATE TABLE index_state (repo_id TEXT PRIMARY KEY, status TEXT NOT NULL, files INTEGER NOT NULL DEFAULT 0, skipped INTEGER NOT NULL DEFAULT 0, updated_at TEXT NOT NULL);`,
+  `ALTER TABLE repositories ADD COLUMN dev_command TEXT;
+   CREATE TABLE prototypes (
+     id TEXT PRIMARY KEY,
+     brief TEXT NOT NULL,
+     device TEXT NOT NULL,
+     locale TEXT NOT NULL,
+     repo_id TEXT,
+     status TEXT NOT NULL,
+     variants TEXT NOT NULL,
+     chosen TEXT,
+     created_at TEXT NOT NULL,
+     updated_at TEXT NOT NULL
+   );`,
 ];
 
 interface TaskRow {
@@ -176,30 +189,31 @@ export class Store {
       name: string;
       base_branch: string;
       test_command: string | null;
+      dev_command: string | null;
       added_at: string;
     }[];
-    return rows.map((r) => ({ id: r.id, path: r.path, name: r.name, baseBranch: r.base_branch, testCommand: r.test_command, addedAt: r.added_at }));
+    return rows.map((r) => ({ id: r.id, path: r.path, name: r.name, baseBranch: r.base_branch, testCommand: r.test_command, devCommand: r.dev_command ?? null, addedAt: r.added_at }));
   }
 
   getRepository(id: string): Repository | undefined {
     return this.listRepositories().find((r) => r.id === id);
   }
 
-  addRepository(repo: Omit<Repository, 'id' | 'addedAt'>): Repository {
+  addRepository(repo: Omit<Repository, 'id' | 'addedAt' | 'devCommand'> & { devCommand?: string | null }): Repository {
     const existing = this.listRepositories().find((r) => r.path === repo.path);
     if (existing) return existing;
-    const record: Repository = { ...repo, id: randomUUID(), addedAt: new Date().toISOString() };
+    const record: Repository = { ...repo, devCommand: repo.devCommand ?? null, id: randomUUID(), addedAt: new Date().toISOString() };
     this.db
-      .prepare('INSERT INTO repositories (id, path, name, base_branch, test_command, added_at) VALUES (?, ?, ?, ?, ?, ?)')
-      .run(record.id, record.path, record.name, record.baseBranch, record.testCommand, record.addedAt);
+      .prepare('INSERT INTO repositories (id, path, name, base_branch, test_command, dev_command, added_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
+      .run(record.id, record.path, record.name, record.baseBranch, record.testCommand, record.devCommand, record.addedAt);
     return record;
   }
 
-  updateRepository(id: string, patch: { baseBranch?: string; testCommand?: string | null }): Repository | undefined {
+  updateRepository(id: string, patch: { baseBranch?: string; testCommand?: string | null; devCommand?: string | null }): Repository | undefined {
     const repo = this.getRepository(id);
     if (!repo) return undefined;
     const next = { ...repo, ...patch };
-    this.db.prepare('UPDATE repositories SET base_branch = ?, test_command = ? WHERE id = ?').run(next.baseBranch, next.testCommand, id);
+    this.db.prepare('UPDATE repositories SET base_branch = ?, test_command = ?, dev_command = ? WHERE id = ?').run(next.baseBranch, next.testCommand, next.devCommand, id);
     return next;
   }
 

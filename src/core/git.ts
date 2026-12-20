@@ -151,6 +151,17 @@ export function isInside(root: string, target: string): boolean {
   return !rel.split('/').includes('.git');
 }
 
+export function detectDevCommand(repo: string): string | null {
+  try {
+    const pkg = JSON.parse(readFileSync(join(repo, 'package.json'), 'utf8')) as { scripts?: Record<string, string> };
+    if (pkg.scripts?.dev) return 'npm run dev';
+    if (pkg.scripts?.start) return 'npm start';
+  } catch {
+    /* not a node project */
+  }
+  return null;
+}
+
 export function detectTestCommand(repo: string): string | null {
   try {
     const pkg = JSON.parse(readFileSync(join(repo, 'package.json'), 'utf8')) as { scripts?: Record<string, string> };

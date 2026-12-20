@@ -264,3 +264,20 @@ describe('parseReview', () => {
     expect(parseReview('not json')).toBeNull();
   });
 });
+
+describe('tool policy', () => {
+  it('keeps reads inside the selected folders and never reads secrets', async () => {
+    const { buildPolicy } = await import('../../src/core/agents/policy');
+    const repo = createRepo();
+    const policy = buildPolicy({ readRoots: [repo], writeRoots: [] });
+    expect(policy('Read', { file_path: join(repo, 'README.md') }).decision).toBe('allow');
+    expect(policy('Read', { file_path: '/etc/passwd' }).decision).toBe('deny');
+    expect(policy('Read', { file_path: join(process.env.HOME ?? '/Users/x', '.ssh/id_ed25519') }).decision).toBe('deny');
+    expect(policy('Read', { file_path: join(repo, '.env') }).decision).toBe('deny');
+    expect(policy('Grep', { pattern: 'x', path: '/Users' }).decision).toBe('deny');
+    expect(policy('Glob', { pattern: '/Users/**/*.key' }).decision).toBe('deny');
+    expect(policy('Grep', { pattern: 'x' }).decision).toBe('allow');
+    expect(policy('Write', { file_path: join(repo, 'a.ts') }).decision).toBe('deny');
+    expect(policy('WebFetch', { url: 'https://example.com' }).decision).toBe('deny');
+  });
+});

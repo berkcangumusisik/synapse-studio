@@ -11,15 +11,13 @@ import type { Store, TaskRecord } from './db';
 import type { AgentManager } from './agents/manager';
 import { ClaudeSession, type ClaudeResult, type ToolPolicy } from './agents/claude';
 import { CodexAppServer, codexLimitsFromResponse, withTimeout } from './agents/codex';
-import { branchSlug, diffAgainst, enterTaskBranch, isInside, preflight, type GitRunner } from './git';
-import { owns, parseWorkstreams, singleOwnerViolation, WriteGuard } from './ownership';
+import { branchSlug, diffAgainst, enterTaskBranch, preflight, type GitRunner } from './git';
+import { owns, parseWorkstreams, WriteGuard } from './ownership';
+import { buildPolicy } from './agents/policy';
 
 export const MAX_REVIEW_ROUNDS = 2;
 const LANGUAGE_NAMES: Record<Locale, string> = { tr: 'Turkish', en: 'English' };
 
-/** Tools that only read. Everything else is decided by the write scope or refused. */
-const READ_TOOLS = new Set(['Read', 'Glob', 'Grep', 'LS', 'TodoWrite', 'Task', 'ExitPlanMode']);
-const WRITE_TOOLS = new Set(['Write', 'Edit', 'MultiEdit', 'NotebookEdit']);
 
 type Emit = (topic: 'task' | 'task_event' | 'terminal', payload: unknown) => void;
 type Phase = NonNullable<Task['interruptedPhase']>;
@@ -316,25 +314,7 @@ export class TaskEngine {
 
   private scopePolicy(task: Task, allowWrites: boolean, stream: Workstream | null, streams: Workstream[], guard: WriteGuard | null): ToolPolicy {
     const roots = this.repos(task).map((r) => r.path);
-    return (tool, input) => {
-      if (READ_TOOLS.has(tool)) return { decision: 'allow' };
-      if (WRITE_TOOLS.has(tool)) {
-        if (!allowWrites) return { decision: 'deny', reason: 'Planning is read-only.' };
-        const target = String(input.file_path ?? input.notebook_path ?? '');
-        if (/(^|\/)\.env(\.|$)/.test(target)) return { decision: 'deny', reason: 'Environment files are never edited by agents.' };
-        if (!roots.some((root) => isInside(root, target))) return { decision: 'deny', reason: 'Outside the approved repositories.' };
-        if (stream) {
-          const owner = streams.find((s) => owns(s, target));
-          if (owner && owner !== stream) return { decision: 'deny', reason: `Owned by workstream "${owner.name}". Leave it to that implementer.` };
-          if (!owns(stream, target) || singleOwnerViolation(streams, stream, target))
-            return { decision: 'deny', reason: `Not part of your workstream "${stream.name}". Mention it in your summary instead.` };
-        }
-        if (guard && !guard.beforeWrite(target)) return { decision: 'deny', reason: 'This file was changed outside Synapse during the task. It is protected; do not edit it.' };
-        return { decision: 'allow' };
-      }
-      if (tool === 'Bash') return { decision: 'deny', reason: 'Shell commands are blocked; Synapse Studio runs the tests.' };
-      return { decision: 'deny', reason: `${tool} is not permitted in Synapse Studio tasks.` };
-    };
+    return buildPolicy({ readRoots: roots, writeRoots: allowWrites ? roots : [], stream, streams, guard, readOnlyReason: 'Planning is read-only.' });
   }
 
   private startClaude(

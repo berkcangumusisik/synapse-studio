@@ -14,18 +14,19 @@ export function isAllowedAppUrl(url: string, devServerUrl: string | undefined): 
   return url.startsWith('file://');
 }
 
-export function applySecurityBaseline(devServerUrl: string | undefined): void {
+export function applySecurityBaseline(devServerUrl: string | undefined, isPreview: (contents: WebContents) => boolean = () => false): void {
   // No web permission (camera, microphone, notifications, geolocation…) is granted by default.
   session.defaultSession.setPermissionRequestHandler((_wc, _permission, callback) => callback(false));
   session.defaultSession.setPermissionCheckHandler(() => false);
 
   app.on('web-contents-created', (_event, contents: WebContents) => {
     contents.setWindowOpenHandler(() => ({ action: 'deny' }));
+    // Previews apply their own, stricter loopback/prototype rules (see preview.ts).
     contents.on('will-navigate', (event, url) => {
-      if (!isAllowedAppUrl(url, devServerUrl)) event.preventDefault();
+      if (!isPreview(contents) && !isAllowedAppUrl(url, devServerUrl)) event.preventDefault();
     });
     contents.on('will-redirect', (event, url) => {
-      if (!isAllowedAppUrl(url, devServerUrl)) event.preventDefault();
+      if (!isPreview(contents) && !isAllowedAppUrl(url, devServerUrl)) event.preventDefault();
     });
     contents.on('will-attach-webview', (event) => event.preventDefault());
   });
