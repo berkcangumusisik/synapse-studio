@@ -51,6 +51,20 @@ Everything runs on your machine with the official CLIs you already use, on your 
 - Local full-text index, editable memory, localization audit, project map (symbols, routes, schemas, imports).
 - A pixel-art office where Claude, Codex and Synapse walk between desks as real task events happen.
 
+## Demo
+
+![Synapse Studio demo](docs/media/demo.gif)
+
+[Watch as MP4](docs/media/demo.mp4). More screens:
+
+| Plan approval | Changes |
+|---|---|
+| ![Plan](docs/screenshots/plan.png) | ![Changes](docs/screenshots/changes.png) |
+| **Preview** | **Prototypes** |
+| ![Preview](docs/screenshots/preview.png) | ![Prototypes](docs/screenshots/prototypes.png) |
+| **Project** | **Office** |
+| ![Project](docs/screenshots/project.png) | ![Office](docs/screenshots/office.png) |
+
 ## Principles
 
 - **Local and single user.** No accounts, no sync, no telemetry. Data stays under your OS user.
@@ -124,6 +138,7 @@ npm run typecheck    # TypeScript for every process
 npm test             # unit tests
 npm run test:e2e     # builds, then Electron end-to-end tests (fake agents, invisible windows)
 npm run check:i18n   # Turkish and English must match in keys and placeholders
+npm run demo:record  # re-records the README demo video and screenshots
 ```
 
 Tests never reach a real agent: fake `claude` and `codex` executables in `tests/fakes` sit on a sealed `PATH`,

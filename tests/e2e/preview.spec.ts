@@ -126,14 +126,14 @@ test('three prototypes: packet, generate, compare, note, combine into D, choose 
   await expect(p.getByRole('region', { name: 'Gönderilecek context' })).toContainText('Codex');
   expect(fakes.calls().filter((c) => c.kind === 'turn')).toHaveLength(0);
   await p.getByRole('button', { name: 'Gönder ve üret' }).click();
-  for (const key of ['A', 'B', 'C']) await expect(p.getByTestId(`variant-${key}`)).toContainText('hazır', { timeout: 15000 });
+  for (const key of ['A', 'B', 'C']) await expect(p.getByTestId(`variant-${key}`)).toContainText('Hazır', { timeout: 15000 });
   await p.getByRole('textbox', { name: 'B için not' }).fill('Navigasyon çok iyi');
   await p.getByRole('textbox', { name: 'Birleştir' }).click(); // blur saves the note
   await p.waitForTimeout(800);
   await p.screenshot({ path: join(SHOTS, '10-prototypes-tr.png') });
   await p.getByRole('textbox', { name: 'Birleştir' }).fill("A'nın renkleri, B'nin navigasyonu, C'nin kartları");
   await p.getByRole('button', { name: "D'yi oluştur" }).click();
-  await expect(p.getByTestId('variant-D')).toContainText('hazır', { timeout: 15000 });
+  await expect(p.getByTestId('variant-D')).toContainText('Hazır', { timeout: 15000 });
   await p.getByTestId('variant-D').getByRole('button', { name: 'Seç', exact: true }).click();
   await expect(p.getByText('Seçilen: D')).toBeVisible();
   const previewIds = () => app.evaluate(() => (globalThis as unknown as { __synapsePreviews: { ids(): string[] } }).__synapsePreviews.ids());

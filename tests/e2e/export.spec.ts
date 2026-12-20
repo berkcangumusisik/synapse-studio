@@ -17,7 +17,7 @@ async function makeConcepts(p: Page) {
   await p.getByRole('textbox', { name: 'Brief' }).fill('Etkinlik ekranı');
   await p.getByRole('button', { name: 'Seti oluştur' }).click();
   await p.getByRole('button', { name: 'Gönder ve üret' }).click();
-  for (const key of ['A', 'B', 'C']) await expect(p.getByTestId(`variant-${key}`)).toContainText('hazır', { timeout: 15000 });
+  for (const key of ['A', 'B', 'C']) await expect(p.getByTestId(`variant-${key}`)).toContainText('Hazır', { timeout: 15000 });
   await p.getByRole('textbox', { name: 'A için not' }).fill('Özel not: müşteri adı Ayşe Yılmaz');
   await p.getByRole('textbox', { name: 'B için not' }).fill('B bence zayıf');
   await p.getByRole('textbox', { name: 'C için not' }).click();
