@@ -1,0 +1,32 @@
+// Security baseline applied to every web contents the app creates.
+import { app, session, type WebContents } from 'electron';
+
+export function isAllowedAppUrl(url: string, devServerUrl: string | undefined): boolean {
+  if (devServerUrl) {
+    const dev = new URL(devServerUrl);
+    try {
+      const target = new URL(url);
+      return target.origin === dev.origin && (dev.hostname === '127.0.0.1' || dev.hostname === 'localhost');
+    } catch {
+      return false;
+    }
+  }
+  return url.startsWith('file://');
+}
+
+export function applySecurityBaseline(devServerUrl: string | undefined): void {
+  // No web permission (camera, microphone, notifications, geolocation…) is granted by default.
+  session.defaultSession.setPermissionRequestHandler((_wc, _permission, callback) => callback(false));
+  session.defaultSession.setPermissionCheckHandler(() => false);
+
+  app.on('web-contents-created', (_event, contents: WebContents) => {
+    contents.setWindowOpenHandler(() => ({ action: 'deny' }));
+    contents.on('will-navigate', (event, url) => {
+      if (!isAllowedAppUrl(url, devServerUrl)) event.preventDefault();
+    });
+    contents.on('will-redirect', (event, url) => {
+      if (!isAllowedAppUrl(url, devServerUrl)) event.preventDefault();
+    });
+    contents.on('will-attach-webview', (event) => event.preventDefault());
+  });
+}
