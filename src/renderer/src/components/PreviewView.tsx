@@ -1,12 +1,14 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { PreviewSpec, VariantKey } from '@shared/preview';
 import { DEVICES } from '@shared/preview';
+import type { MessageKey } from '@shared/i18n';
 import { formatNumber } from '@shared/i18n';
 import { useI18n } from '../i18n';
 import type { Studio } from '../studio';
 import { PreviewPane } from './PreviewPane';
 import { RecorderPanel } from './RecorderPanel';
 import { DeviceScreen } from './DeviceScreen';
+import { Icon } from './Icon';
 import type { DeviceInfo } from '@shared/recording';
 
 type Source = { kind: 'server'; repoId: string } | { kind: 'prototype'; setId: string; key: VariantKey } | { kind: 'device'; id: string } | null;
@@ -30,11 +32,47 @@ export function PreviewView({ studio }: { studio: Studio }) {
   const [booting, setBooting] = useState<string | null>(null);
   const [deviceError, setDeviceError] = useState<string | null>(null);
   const refreshDevices = async () => setDevices(await window.synapse.devices.list());
+  // Real simulators and emulators are listed as soon as the view opens.
+  useEffect(() => {
+    void refreshDevices().catch(() => setDevices([]));
+  }, []);
+  const lastWebUrl = useRef<string | null>(null);
+  const lastSource = useRef<string | null>(null);
+  useEffect(() => {
+    if (url) lastWebUrl.current = url;
+  }, [url]);
+  /** Boots a simulator or emulator when needed, shows its live screen and opens the running dev server in it. */
+  const pickRealDevice = async (id: string) => {
+    const target = devices?.find((d) => d.id === id);
+    if (!target) return;
+    setDeviceError(null);
+    try {
+      let live = target;
+      if (!target.running) {
+        setBooting(id);
+        await window.synapse.devices.boot(id, false);
+        const list = await window.synapse.devices.list();
+        setDevices(list);
+        live = list.find((d) => (target.avd ? d.avd === target.avd : d.id === target.id) && d.running) ?? target;
+      }
+      setSource({ kind: 'device', id: live.id });
+      const web = lastWebUrl.current;
+      if (web && web.startsWith('http://')) await window.synapse.devices.openUrl(live.id, web);
+    } catch (e) {
+      const code = String((e as Error).message ?? e).replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
+      setDeviceError(t(`dev.error.${code}` as MessageKey) === `dev.error.${code}` ? code : t(`dev.error.${code}` as MessageKey));
+    } finally {
+      setBooting(null);
+    }
+  };
   const [allDevices, setAllDevices] = useState(false);
   // Running devices first, then Android AVDs, then iPhones/iPads of the newest iOS; the rest on request.
   const newestIos = (devices ?? []).filter((d) => d.kind === 'ios').map((d) => d.os).sort((a, b) => b.localeCompare(a, undefined, { numeric: true }))[0];
+  // By default: running devices, Android AVDs, and one iPhone and one iPad of the newest iOS. The rest on request.
+  const newestOf = (re: RegExp) => (devices ?? []).filter((d) => d.kind === 'ios' && d.os === newestIos && re.test(d.name)).sort((a, b) => a.name.length - b.name.length)[0]?.id;
+  const picks = new Set([newestOf(/^iPhone/), newestOf(/^iPad/)]);
   const shownDevices = [...(devices ?? [])]
-    .filter((d) => allDevices || d.running || d.kind === 'android' || (d.os === newestIos && /iPhone|iPad/.test(d.name)))
+    .filter((d) => allDevices || d.running || d.kind === 'android' || picks.has(d.id))
     .sort((a, b) => Number(b.running) - Number(a.running) || (a.kind === b.kind ? a.name.localeCompare(b.name) : a.kind === 'android' ? -1 : 1));
 
   const repoId = source?.kind === 'server' ? source.repoId : source?.kind === 'prototype' ? (studio.prototypes.find((p) => p.id === source.setId)?.repoId ?? null) : null;
@@ -57,161 +95,160 @@ export function PreviewView({ studio }: { studio: Studio }) {
 
   const readyVariants = studio.prototypes.flatMap((p) => p.variants.filter((v) => v.status === 'ready').map((v) => ({ set: p, v })));
 
-  return (
-    <div className="preview-view">
-      <aside className="preview-view__sources" aria-label={t('preview.sources')}>
-        <h3 className="panel__heading">{t('preview.servers')}</h3>
-        {studio.repos.length === 0 && <p className="hint">{t('center.noRepos')}</p>}
-        {studio.repos.map((repo) => (
-          <ServerItem key={repo.id} studio={studio} repoId={repo.id} selected={source?.kind === 'server' && source.repoId === repo.id} onSelect={() => setSource({ kind: 'server', repoId: repo.id })} />
-        ))}
-        <h3 className="panel__heading">{t('preview.prototypes')}</h3>
-        {readyVariants.length === 0 && <p className="hint">{t('preview.noPrototypes')}</p>}
-        {readyVariants.map(({ set, v }) => (
-          <button
-            key={`${set.id}:${v.key}`}
-            type="button"
-            className="list__item list__button"
-            aria-current={source?.kind === 'prototype' && source.setId === set.id && source.key === v.key ? 'true' : undefined}
-            onClick={() => setSource({ kind: 'prototype', setId: set.id, key: v.key })}
-          >
-            <span className="list__title">
-              {v.key} · {set.brief.slice(0, 40)}
-            </span>
-          </button>
-        ))}
-        <h3 className="panel__heading">
-          {t('rec.devices')}
-          <button type="button" className="button button--ghost button--small" onClick={() => void refreshDevices()}>
-            {t('agent.refresh')}
-          </button>
-        </h3>
-        {devices === null && <p className="hint">{t('rec.devicesHint')}</p>}
-        {devices?.length === 0 && <p className="hint">{t('rec.noDevices')}</p>}
-        {devices &&
-          shownDevices.map((d) => (
-            <div key={d.id} className={`repo ${source?.kind === 'device' && source.id === d.id ? 'repo--selected' : ''}`} data-testid={`device-${d.avd ?? d.id}`}>
-              <button type="button" className="list__button list__title" disabled={!d.running} onClick={() => setSource({ kind: 'device', id: d.id })}>
-                {d.kind === 'ios' ? '' : '🤖 '}
-                {d.name}
-              </button>
-              <span className="hint">
-                {d.os} · {d.running ? t('dev.running') : t('dev.off')}
-              </span>
-              <div className="memory__actions">
-                {!d.running ? (
-                  <button
-                    type="button"
-                    className="button button--small"
-                    disabled={booting !== null}
-                    onClick={async () => {
-                      setBooting(d.id);
-                      setDeviceError(null);
-                      try {
-                        await window.synapse.devices.boot(d.id, false);
-                        const list = await window.synapse.devices.list();
-                        setDevices(list);
-                        const booted = list.find((x) => (d.avd ? x.avd === d.avd : x.id === d.id) && x.running);
-                        if (booted) setSource({ kind: 'device', id: booted.id });
-                      } catch (err) {
-                        setDeviceError(String(err).replace(/^Error invoking remote method '[^']+': (Error: )?/, ''));
-                      } finally {
-                        setBooting(null);
-                      }
-                    }}
-                  >
-                    {booting === d.id ? t('dev.booting') : t('dev.boot')}
-                  </button>
-                ) : (
-                  d.startedBySynapse && (
-                    <button
-                      type="button"
-                      className="button button--ghost button--small"
-                      onClick={async () => {
-                        await window.synapse.devices.shutdown(d.id);
-                        if (source?.kind === 'device' && source.id === d.id) setSource(null);
-                        await refreshDevices();
-                      }}
-                    >
-                      {t('dev.shutdown')}
-                    </button>
-                  )
-                )}
-              </div>
-            </div>
-          ))}
-        {devices && devices.length > shownDevices.length && (
-          <button type="button" className="button button--ghost button--small" onClick={() => setAllDevices(true)}>
-            {t('dev.showAll', { count: devices.length })}
-          </button>
-        )}
-        {deviceError && <p className="problem">{deviceError}</p>}
-        <p className="hint">{t('preview.isolation')}</p>
-      </aside>
+  // Default to the first repository's dev server so the setup card is right there.
+  useEffect(() => {
+    if (!source && studio.repos[0]) setSource({ kind: 'server', repoId: studio.repos[0].id });
+  }, [source, studio.repos]);
+  const sourceValue = source?.kind === 'server' ? `server:${source.repoId}` : source?.kind === 'prototype' ? `proto:${source.setId}:${source.key}` : lastSource.current;
+  const deviceLabel = DEVICES.find((d) => d.id === device)?.label ?? device;
+  const realDevice = source?.kind === 'device' ? devices?.find((d) => d.id === source.id) : undefined;
+  const serverRepo = source?.kind === 'server' ? studio.repos.find((r) => r.id === source.repoId) : undefined;
 
-      <section className="preview-view__main">
-        <div className="toolbar" role="toolbar" aria-label={t('preview.toolbar')} hidden={source?.kind === 'device'}>
-          <label>
-            <span>{t('preview.device')}</span>
-            <select value={device} onChange={(e) => setDevice(e.target.value)}>
-              {DEVICES.map((d) => (
-                <option key={d.id} value={d.id}>
-                  {d.label} ({d.width}×{d.height})
-                </option>
-              ))}
-            </select>
-          </label>
-          <button type="button" className="button button--small" aria-pressed={landscape} onClick={() => setLandscape((l) => !l)}>
-            {landscape ? t('preview.landscape') : t('preview.portrait')}
-          </button>
-          <label>
-            <span>{t('preview.theme')}</span>
-            <select value={scheme} onChange={(e) => setScheme(e.target.value as 'light' | 'dark')}>
-              <option value="light">{t('settings.theme.light')}</option>
-              <option value="dark">{t('settings.theme.dark')}</option>
-            </select>
-          </label>
-          <label className="toolbar__check">
-            <input type="checkbox" checked={compare} onChange={(e) => setCompare(e.target.checked)} />
-            {t('preview.compare')}
-          </label>
-          <button type="button" className="button button--small" disabled={!url} onClick={() => setReloadToken((n) => n + 1)}>
-            {t('preview.reload')}
-          </button>
-          {url && source?.kind !== 'device' && <RecorderPanel paneIds={specs.map((_, i) => `preview-${i}`)} name={`${device}-${locales.slice(0, specs.length).join('-')}`} onArmedChange={setArmed} />}
-        </div>
-        {pending && (
-          <div className="callout callout--warn" role="alertdialog" aria-label={t('preview.restartTitle')}>
-            <p>{t('preview.restartBody', { locale: pending.locale })}</p>
-            <div className="actions">
-              <button
-                type="button"
-                className="button button--primary"
-                onClick={() => {
-                  setLocales((prev) => prev.map((l, i) => (i === pending.index ? pending.locale : l)));
-                  setPending(null);
-                }}
-              >
-                {t('preview.restartConfirm')}
-              </button>
-              <button type="button" className="button" onClick={() => setPending(null)}>
-                {t('preview.restartCancel')}
-              </button>
-            </div>
-          </div>
+  return (
+    <div className="pv">
+      <div className="pv__bar" role="toolbar" aria-label={t('preview.toolbar')}>
+        <label className="pv__field" title={t('preview.sources')}>
+          <Icon name={source?.kind === 'prototype' ? 'sparkle' : 'server'} size={14} />
+          <span className="sr-only">{t('preview.sources')}</span>
+          <select
+            value={sourceValue ?? ''}
+            onChange={(e) => {
+              const [kind, a, b] = e.target.value.split(':');
+              lastSource.current = e.target.value;
+              if (kind === 'server') setSource({ kind: 'server', repoId: a! });
+              else if (kind === 'proto') setSource({ kind: 'prototype', setId: a!, key: b as VariantKey });
+            }}
+          >
+            {studio.repos.length === 0 && <option value="">{t('center.noRepos')}</option>}
+            {studio.repos.length > 0 && (
+              <optgroup label={t('preview.servers')}>
+                {studio.repos.map((r) => (
+                  <option key={r.id} value={`server:${r.id}`}>
+                    {r.name}
+                  </option>
+                ))}
+              </optgroup>
+            )}
+            {readyVariants.length > 0 && (
+              <optgroup label={t('preview.prototypes')}>
+                {readyVariants.map(({ set, v }) => (
+                  <option key={`${set.id}:${v.key}`} value={`proto:${set.id}:${v.key}`}>
+                    {v.key} · {set.brief.slice(0, 40)}
+                  </option>
+                ))}
+              </optgroup>
+            )}
+          </select>
+        </label>
+        <span className="pv__sep" />
+        <DevicePicker
+          devices={shownDevices}
+          total={devices?.length ?? 0}
+          showAll={() => setAllDevices(true)}
+          current={source?.kind === 'device' ? devices?.find((d) => d.id === source.id) ?? null : null}
+          preset={device}
+          booting={booting}
+          onPreset={(id) => {
+            setDevice(id);
+            if (source?.kind === 'device') setSource(null);
+          }}
+          onPick={(id) => void pickRealDevice(id)}
+          onShutdown={async (id) => {
+            await window.synapse.devices.shutdown(id);
+            if (source?.kind === 'device' && source.id === id) setSource(null);
+            await refreshDevices();
+          }}
+          onRefresh={() => void refreshDevices()}
+        />
+        {booting && (
+          <span className="working">
+            <span className="spinner" aria-hidden="true" />
+            {t('dev.booting')}
+          </span>
         )}
-        {saved && <p className="callout callout--ok">{t('preview.saved', { path: saved })}</p>}
-        {source?.kind === 'device' && devices?.find((d) => d.id === source.id) ? (
-          <DeviceScreen device={devices.find((d) => d.id === source.id)!} />
+        {source?.kind !== 'device' && (
+          <>
+            <button type="button" className="icon-button" aria-pressed={landscape} onClick={() => setLandscape((l) => !l)} aria-label={landscape ? t('preview.landscape') : t('preview.portrait')} title={landscape ? t('preview.landscape') : t('preview.portrait')}>
+              <Icon name="rotate" size={15} />
+            </button>
+            <label className="pv__field pv__field--compact" title={t('preview.theme')}>
+              <Icon name="colorMode" size={14} />
+              <span className="sr-only">{t('preview.theme')}</span>
+              <select value={scheme} onChange={(e) => setScheme(e.target.value as 'light' | 'dark')}>
+                <option value="light">{t('settings.theme.light')}</option>
+                <option value="dark">{t('settings.theme.dark')}</option>
+              </select>
+            </label>
+            <label className="pv__toggle" title={t('preview.compare')}>
+              <input type="checkbox" checked={compare} onChange={(e) => setCompare(e.target.checked)} />
+              <Icon name="split" size={14} />
+              <span className="sr-only">{t('preview.compare')}</span>
+            </label>
+            <button type="button" className="icon-button" disabled={!url} onClick={() => setReloadToken((n) => n + 1)} aria-label={t('preview.reload')} title={t('preview.reload')}>
+              <Icon name="refresh" size={15} />
+            </button>
+          </>
+        )}
+        <span className="pv__spacer" />
+        {serverRepo && studio.servers[serverRepo.id] && studio.servers[serverRepo.id]!.state !== 'stopped' && (
+          <span className="pv__server">
+            <span className={`status-dot status-dot--${studio.servers[serverRepo.id]!.state === 'running' ? 'ok' : 'error'}`} aria-hidden="true" />
+            <span data-testid={`server-${serverRepo.id}`}>
+              {t(`preview.state.${studio.servers[serverRepo.id]!.state}`)}
+              {studio.servers[serverRepo.id]!.url ? ` · ${studio.servers[serverRepo.id]!.url}` : ''}
+            </span>
+            <button type="button" className="button button--small" onClick={() => void studio.call('servers.stop', { repoId: serverRepo.id })}>
+              {t('preview.stop')}
+            </button>
+          </span>
+        )}
+        {url && source?.kind !== 'device' && <RecorderPanel paneIds={specs.map((_, i) => `preview-${i}`)} name={`${device}-${locales.slice(0, specs.length).join('-')}`} onArmedChange={setArmed} />}
+      </div>
+      {pending && (
+        <div className="callout callout--warn pv__notice" role="alertdialog" aria-label={t('preview.restartTitle')}>
+          <p>{t('preview.restartBody', { locale: pending.locale })}</p>
+          <div className="actions">
+            <button
+              type="button"
+              className="button button--primary button--small"
+              onClick={() => {
+                setLocales((prev) => prev.map((l, i) => (i === pending.index ? pending.locale : l)));
+                setPending(null);
+              }}
+            >
+              {t('preview.restartConfirm')}
+            </button>
+            <button type="button" className="button button--small" onClick={() => setPending(null)}>
+              {t('preview.restartCancel')}
+            </button>
+          </div>
+        </div>
+      )}
+      {saved && <p className="callout callout--ok pv__notice">{t('preview.saved', { path: saved })}</p>}
+      {deviceError && <p className="callout callout--error pv__notice">{deviceError}</p>}
+      <div className="pv__stage" title={t('preview.isolation')}>
+        {booting ? (
+          <div className="pv__setup pv__booting" role="status">
+            <span className="spinner pv__spinner" aria-hidden="true" />
+            <h3>{devices?.find((d) => d.id === booting)?.name ?? ''}</h3>
+            <p className="hint">{t('dev.booting')}</p>
+          </div>
+        ) : realDevice ? (
+          <DeviceScreen device={realDevice} />
+        ) : serverRepo && !url ? (
+          <ServerItem key={serverRepo.id} studio={studio} repoId={serverRepo.id} />
         ) : !url ? (
-          <p className="empty empty--center">{source ? t('preview.notRunning') : t('preview.pick')}</p>
+          <p className="pv__empty">{source ? t('preview.notRunning') : t('preview.pick')}</p>
         ) : (
           <div className={`preview-grid ${compare ? 'preview-grid--two' : ''} ${armed ? 'preview-grid--armed' : ''}`}>
             {specs.map((spec, i) => (
               <figure key={i} className="preview-frame">
-                <figcaption className="toolbar">
-                  <label>
-                    <span>{t('preview.locale')}</span>
+                <PreviewPane id={`preview-${i}`} spec={spec} reloadToken={reloadToken} label={t('preview.paneLabel', { locale: spec.locale })} />
+                <figcaption className="pv__caption">
+                  <span className="pv__device">{deviceLabel}</span>
+                  <label className="pv__field pv__field--compact">
+                    <Icon name="globe" size={13} />
+                    <span className="sr-only">{t('preview.locale')}</span>
                     <select
                       value={locales[i] ?? 'en'}
                       onChange={(e) => (url ? setPending({ index: i, locale: e.target.value }) : setLocales((prev) => prev.map((l, j) => (j === i ? e.target.value : l))))}
@@ -223,26 +260,33 @@ export function PreviewView({ studio }: { studio: Studio }) {
                       ))}
                     </select>
                   </label>
+                  <span className="pv__spacer" />
                   <button
                     type="button"
-                    className="button button--small"
+                    className="icon-button icon-button--small"
+                    aria-label={t('preview.screenshot')}
+                    title={t('preview.screenshot')}
                     onClick={async () => setSaved((await window.synapse.preview.screenshot(`preview-${i}`, `${device}-${locales[i]}`)) ?? null)}
                   >
-                    {t('preview.screenshot')}
+                    <Icon name="camera" size={14} />
                   </button>
                   <button
                     type="button"
-                    className="button button--small"
+                    className="icon-button icon-button--small"
+                    aria-label={t('visual.baseline')}
+                    title={t('visual.baseline')}
                     onClick={async () => {
                       await window.synapse.visual.baseline(`preview-${i}`, JSON.stringify([url, spec.device, spec.landscape, spec.locale, spec.colorScheme]));
                       setVisual((v) => ({ ...v, [i]: { text: t('visual.saved') } }));
                     }}
                   >
-                    {t('visual.baseline')}
+                    <Icon name="bookmark" size={14} />
                   </button>
                   <button
                     type="button"
-                    className="button button--small"
+                    className="icon-button icon-button--small"
+                    aria-label={t('visual.compare')}
+                    title={t('visual.compare')}
                     onClick={async () => {
                       const r = await window.synapse.visual.compare(`preview-${i}`, JSON.stringify([url, spec.device, spec.landscape, spec.locale, spec.colorScheme]));
                       setVisual((v) => ({
@@ -258,65 +302,174 @@ export function PreviewView({ studio }: { studio: Studio }) {
                       }));
                     }}
                   >
-                    {t('visual.compare')}
+                    <Icon name="diffIcon" size={14} />
                   </button>
-                  {visual[i] && (
-                    <span className="hint" data-testid={`visual-${i}`}>
-                      {visual[i]!.text}
-                    </span>
-                  )}
                 </figcaption>
+                {visual[i] && (
+                  <span className="pv__visual" data-testid={`visual-${i}`}>
+                    {visual[i]!.text}
+                  </span>
+                )}
                 {visual[i]?.image && <img className="visual-diff" src={visual[i]!.image!} alt={t('visual.diffImage')} />}
-                <PreviewPane id={`preview-${i}`} spec={spec} reloadToken={reloadToken} label={t('preview.paneLabel', { locale: spec.locale })} />
               </figure>
             ))}
           </div>
         )}
-      </section>
+      </div>
     </div>
   );
 }
 
-function ServerItem({ studio, repoId, selected, onSelect }: { studio: Studio; repoId: string; selected: boolean; onSelect: () => void }) {
+function ServerItem({ studio, repoId }: { studio: Studio; repoId: string }) {
   const { t } = useI18n();
   const repo = studio.repos.find((r) => r.id === repoId)!;
   const status = studio.servers[repoId];
   const [command, setCommand] = useState(repo.devCommand ?? '');
-  const running = status?.state === 'running' || status?.state === 'starting';
+  const starting = status?.state === 'starting';
   return (
-    <div className={`repo ${selected ? 'repo--selected' : ''}`}>
-      <button type="button" className="list__button list__title" onClick={onSelect} aria-current={selected ? 'true' : undefined}>
-        {repo.name}
-      </button>
-      <input
-        className="input input--small"
-        value={command}
-        aria-label={`${t('preview.devCommand')}: ${repo.name}`}
-        placeholder={t('preview.devCommandPlaceholder')}
-        onChange={(e) => setCommand(e.target.value)}
-        onBlur={() => command.trim() !== (repo.devCommand ?? '') && void studio.call('repos.update', { id: repo.id, devCommand: command.trim() || null })}
-      />
-      <div className="memory__actions">
-        <button
-          type="button"
-          className="button button--small"
-          disabled={!command.trim()}
-          onClick={async () => {
-            onSelect();
-            if (running) await studio.call('servers.stop', { repoId });
-            else {
-              if (command.trim() !== (repo.devCommand ?? '')) await studio.call('repos.update', { id: repo.id, devCommand: command.trim() || null });
-              await studio.call('servers.start', { repoId });
-            }
-          }}
-        >
-          {running ? t('preview.stop') : t('preview.start')}
+    <form
+      className="pv__setup"
+      onSubmit={async (e) => {
+        e.preventDefault();
+        if (command.trim() !== (repo.devCommand ?? '')) await studio.call('repos.update', { id: repo.id, devCommand: command.trim() || null });
+        await studio.call('servers.start', { repoId });
+      }}
+    >
+      <Icon name="server" size={28} />
+      <h3>{repo.name}</h3>
+      <p className="hint">{t('preview.notRunning')}</p>
+      <div className="pv__setupRow">
+        <input
+          className="input"
+          value={command}
+          aria-label={`${t('preview.devCommand')}: ${repo.name}`}
+          placeholder={t('preview.devCommandPlaceholder')}
+          onChange={(e) => setCommand(e.target.value)}
+        />
+        <button type="submit" className="button button--primary" disabled={!command.trim() || starting}>
+          <Icon name="play" size={14} />
+          {t('preview.start')}
         </button>
-        <span className="hint" data-testid={`server-${repoId}`}>
-          {status ? t(`preview.state.${status.state}`) : t('preview.state.stopped')}
-          {status?.url ? ` · ${status.url}` : ''}
-        </span>
       </div>
+      {status && status.state !== 'stopped' && (
+        <span className="hint" data-testid={`server-${repoId}`}>
+          {t(`preview.state.${status.state}`)}
+        </span>
+      )}
+      {status?.state === 'stopped' && (
+        <span className="hint" data-testid={`server-${repoId}`}>
+          {t('preview.state.stopped')}
+        </span>
+      )}
+    </form>
+  );
+}
+
+/** Device menu: real simulators and emulators on this Mac first, then size emulation for the browser preview. */
+function DevicePicker({
+  devices,
+  total,
+  showAll,
+  current,
+  preset,
+  booting,
+  onPreset,
+  onPick,
+  onShutdown,
+  onRefresh,
+}: {
+  devices: DeviceInfo[];
+  total: number;
+  showAll: () => void;
+  current: DeviceInfo | null;
+  preset: string;
+  booting: string | null;
+  onPreset: (id: string) => void;
+  onPick: (id: string) => void;
+  onShutdown: (id: string) => Promise<void>;
+  onRefresh: () => void;
+}) {
+  const { t } = useI18n();
+  const [open, setOpen] = useState(false);
+  const root = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: MouseEvent) => !root.current?.contains(e.target as Node) && setOpen(false);
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false);
+    document.addEventListener('mousedown', onDown);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onDown);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [open]);
+  const size = DEVICES.find((d) => d.id === preset);
+  return (
+    <div className="dp" ref={root}>
+      <button type="button" className="pv__field dp__trigger" aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+        <Icon name="deviceMobile" size={14} />
+        <span className="sr-only">{t('preview.device')}: </span>
+        <span className="dp__current">{current ? current.name : size?.label}</span>
+        <span className={`dp__kind ${current ? 'dp__kind--real' : ''}`}>{current ? (current.kind === 'ios' ? 'Simulator' : 'Emulator') : t('preview.emulated')}</span>
+        <Icon name="chevronDown" size={12} />
+      </button>
+      {open && (
+        <div className="dp__menu" role="dialog" aria-label={t('preview.sources')}>
+          <div className="dp__head">
+            <span>{t('rec.devices')}</span>
+            <button type="button" className="icon-button icon-button--tiny" onClick={onRefresh} aria-label={t('agent.refresh')} title={t('agent.refresh')}>
+              <Icon name="refresh" size={13} />
+            </button>
+          </div>
+          {devices.length === 0 && <p className="dp__empty">{t('rec.noDevices')}</p>}
+          <ul className="dp__list">
+            {devices.map((d) => (
+              <li key={d.id} className={`dp__row ${current?.id === d.id ? 'dp__row--current' : ''}`} data-testid={`device-${d.avd ?? d.id}`}>
+                <button type="button" className="dp__pick" disabled={booting !== null} onClick={() => (onPick(d.id), setOpen(false))}>
+                  <Icon name="deviceMobile" size={16} />
+                  <span className="dp__name">
+                    <span>{d.name}</span>
+                    <span className="dp__meta">
+                      <span className={`status-dot status-dot--${d.running ? 'ok' : 'off'}`} aria-hidden="true" />
+                      {d.os} · {d.running ? t('dev.running').toLocaleLowerCase() : t('dev.off').toLocaleLowerCase()}
+                    </span>
+                  </span>
+                </button>
+                {!d.running && (
+                  <button type="button" className="button button--small" disabled={booting !== null} onClick={() => (onPick(d.id), setOpen(false))}>
+                    {booting === d.id ? t('dev.booting') : t('dev.boot')}
+                  </button>
+                )}
+                {d.running && d.startedBySynapse && (
+                  <button type="button" className="button button--small" onClick={() => void onShutdown(d.id)}>
+                    {t('dev.shutdown')}
+                  </button>
+                )}
+              </li>
+            ))}
+          </ul>
+          {total > devices.length && (
+            <button type="button" className="dp__more" onClick={showAll}>
+              {t('dev.showAll', { count: total })}
+            </button>
+          )}
+          <div className="dp__head dp__head--sep">
+            <span>{t('preview.sizes')}</span>
+          </div>
+          <ul className="dp__list dp__list--sizes">
+            {DEVICES.map((d) => (
+              <li key={d.id}>
+                <button type="button" className={`dp__size ${!current && preset === d.id ? 'dp__size--current' : ''}`} onClick={() => (onPreset(d.id), setOpen(false))}>
+                  <span>{d.label}</span>
+                  <span className="dp__meta">
+                    {d.width}×{d.height}
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
     </div>
   );
 }

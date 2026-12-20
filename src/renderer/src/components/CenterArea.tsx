@@ -1,4 +1,3 @@
-import { useRef, type KeyboardEvent } from 'react';
 import type { MessageKey } from '@shared/i18n';
 import { useI18n } from '../i18n';
 import type { Studio } from '../studio';
@@ -10,65 +9,59 @@ import { ExportView } from './ExportView';
 import { DocumentsView } from './DocumentsView';
 import { OfficeView } from './OfficeView';
 import { Logo, Icon, type IconName } from './Icon';
+import { FileView } from './FileView';
+import { FileIcon } from './FileIcon';
 
-const TABS = [
-  { id: 'diff', label: 'center.tab.diff', icon: 'diff' },
+export const VIEWS = [
+  { id: 'diff', label: 'center.tab.diff', icon: 'scm' },
   { id: 'project', label: 'center.tab.project', icon: 'search' },
-  { id: 'preview', label: 'center.tab.preview', icon: 'panelRight' },
+  { id: 'preview', label: 'center.tab.preview', icon: 'preview' },
   { id: 'prototypes', label: 'center.tab.prototypes', icon: 'sparkle' },
   { id: 'export', label: 'center.tab.export', icon: 'export' },
-  { id: 'documents', label: 'center.tab.documents', icon: 'explorer' },
+  { id: 'documents', label: 'center.tab.documents', icon: 'book' },
   { id: 'office', label: 'center.tab.office', icon: 'agents' },
 ] as const satisfies readonly { id: string; label: MessageKey; icon: IconName }[];
 
-export type CenterTab = (typeof TABS)[number]['id'];
+export type CenterTab = (typeof VIEWS)[number]['id'] | 'file';
+export interface OpenFile {
+  repoId: string;
+  path: string;
+}
 
 interface Props {
   tab: CenterTab;
-  onTab: (tab: CenterTab) => void;
+  file: OpenFile | null;
   onDraftChange: (draft: string) => void;
   onUseForTask: () => void;
   studio: Studio;
 }
 
-export function CenterArea({ tab: active, onTab: setActive, onDraftChange, onUseForTask, studio }: Props) {
+export function CenterArea({ tab: active, file, onDraftChange, onUseForTask, studio }: Props) {
   const { t } = useI18n();
-  const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
-
-  const onKeyDown = (event: KeyboardEvent) => {
-    const index = TABS.findIndex((tab) => tab.id === active);
-    const delta = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0;
-    if (!delta) return;
-    event.preventDefault();
-    const next = (index + delta + TABS.length) % TABS.length;
-    setActive(TABS[next]!.id);
-    tabRefs.current[next]?.focus();
-  };
-
+  const view = VIEWS.find((v) => v.id === active);
+  const repoName = file ? studio.repos.find((r) => r.id === file.repoId)?.name : undefined;
   return (
     <section className="center">
-      <div role="tablist" aria-label={t('center.tabs')} className="tabs" onKeyDown={onKeyDown}>
-        {TABS.map((tab, index) => (
-          <button
-            key={tab.id}
-            ref={(el) => {
-              tabRefs.current[index] = el;
-            }}
-            role="tab"
-            type="button"
-            id={`tab-${tab.id}`}
-            aria-selected={tab.id === active}
-            aria-controls={`tabpanel-${tab.id}`}
-            tabIndex={tab.id === active ? 0 : -1}
-            className="tabs__tab"
-            onClick={() => setActive(tab.id)}
-          >
-            <Icon name={tab.icon} size={14} />
-            {t(tab.label)}
-          </button>
-        ))}
+      <div className="editor__bar">
+        {active === 'file' && file ? (
+          <span className="editor__crumbs" title={file.path}>
+            <FileIcon name={file.path.split('/').pop() ?? file.path} />
+            {[repoName, ...file.path.split('/')].filter(Boolean).map((part, i, all) => (
+              <span key={i} className={i === all.length - 1 ? 'editor__crumb--last' : ''}>
+                {part}
+                {i < all.length - 1 && <Icon name="chevron" size={12} />}
+              </span>
+            ))}
+          </span>
+        ) : (
+          <span className="editor__crumbs">
+            {view && <Icon name={view.icon} size={14} />}
+            <span className="editor__crumb--last">{view ? t(view.label) : ''}</span>
+          </span>
+        )}
       </div>
-      <div role="tabpanel" id={`tabpanel-${active}`} aria-labelledby={`tab-${active}`} className="center__content">
+      <div role="tabpanel" id="editor-panel" aria-labelledby={active === 'file' ? undefined : `tab-${active}`} aria-label={active === 'file' ? file?.path : undefined} className="center__content">
+        {active === 'file' && file && <FileView repoId={file.repoId} path={file.path} />}
         {active === 'diff' &&
           (studio.selectedTask ? (
             <DiffView task={studio.selectedTask} />

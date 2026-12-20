@@ -33,6 +33,7 @@ export interface Studio {
   selectTask(id: string | null): void;
   refreshAgents(): Promise<void>;
   connectRepo(): Promise<void>;
+  cloneRepo(fullName: string): Promise<void>;
   updateRepo(id: string, patch: { testCommand?: string | null }): Promise<void>;
   removeRepo(id: string): Promise<void>;
   createTask(prompt: string, repoIds: string[], responseLanguage: ResponseLanguage, mode?: TaskMode): Promise<boolean>;
@@ -163,6 +164,11 @@ export function useStudio(): Studio {
     async connectRepo() {
       const repo = await guard(() => api.pickRepository());
       if (repo) setRepos((prev) => [...prev.filter((r) => r.id !== repo.id), repo]);
+    },
+    async cloneRepo(fullName) {
+      // Errors go to the dialog, which shows them next to the list.
+      const repo = await api.github.clone(fullName);
+      setRepos((prev) => [...prev.filter((r) => r.id !== repo.id), repo]);
     },
     async updateRepo(id, patch) {
       const repo = await guard(() => api.request('repos.update', { id, ...patch }));

@@ -1,7 +1,8 @@
+import type { KeyboardEvent } from 'react';
 import { useI18n } from '../i18n';
 import type { Studio } from '../studio';
-import { Icon, type IconName } from './Icon';
-import type { CenterTab } from './CenterArea';
+import { Icon } from './Icon';
+import { VIEWS, type CenterTab } from './CenterArea';
 import type { SideTab } from './ChatPanel';
 
 interface Props {
@@ -15,28 +16,58 @@ interface Props {
   onOpenSettings: () => void;
 }
 
-/** VS Code-style activity bar: one icon per area, a stripe on the active one. */
+/** VS Code-style activity bar: the explorer toggle, one tab per editor view, then chat and agents. */
 export function ActivityBar({ studio, tab, side, navigatorOpen, onToggleNavigator, onSide, onTab, onOpenSettings }: Props) {
   const { t } = useI18n();
+  const shown = VIEWS;
   const pending = studio.tasks.filter((task) => task.state === 'awaiting_approval' || task.state === 'needs_decision').length;
-  const item = (icon: IconName, label: string, active: boolean, onClick: () => void, badge?: number) => (
-    <button type="button" className={`activity__item ${active ? 'activity__item--active' : ''}`} aria-label={label} title={label} aria-pressed={active} onClick={onClick}>
-      <Icon name={icon} size={20} />
-      {badge ? <span className="activity__badge">{badge > 99 ? '99+' : badge}</span> : null}
-    </button>
-  );
+  const onKeyDown = (event: KeyboardEvent) => {
+    const index = shown.findIndex((v) => v.id === tab);
+    const delta = event.key === 'ArrowDown' ? 1 : event.key === 'ArrowUp' ? -1 : 0;
+    if (!delta) return;
+    event.preventDefault();
+    const next = shown[(index + delta + shown.length) % shown.length]!;
+    onTab(next.id);
+    document.getElementById(`tab-${next.id}`)?.focus();
+  };
   return (
     <nav className="activity" aria-label={t('activity.label')}>
-      {item('explorer', t('activity.explorer'), navigatorOpen, onToggleNavigator)}
-      {item('search', t('center.tab.project'), tab === 'project', () => onTab('project'))}
-      {item('diff', t('center.tab.diff'), tab === 'diff', () => onTab('diff'))}
-      {item('preview', t('center.tab.preview'), tab === 'preview', () => onTab('preview'))}
-      <span className="activity__sep" />
-      {item('chat', t('center.tab.conversation'), side === 'chat', () => onSide('chat'))}
-      {item('agents', t('activity.agents'), side === 'agents', () => onSide('agents'), pending)}
+      <button type="button" className={`activity__item ${navigatorOpen ? 'activity__item--active' : ''}`} aria-label={t('activity.explorer')} title={t('activity.explorer')} aria-pressed={navigatorOpen} onClick={onToggleNavigator}>
+        <Icon name="explorer" size={22} />
+      </button>
+      <div role="tablist" aria-orientation="vertical" aria-label={t('center.tabs')} className="activity__tabs" onKeyDown={onKeyDown}>
+        {shown.map((view) => {
+          const label = t(view.label);
+          const selected = tab === view.id;
+          return (
+            <button
+              key={view.id}
+              id={`tab-${view.id}`}
+              role="tab"
+              type="button"
+              aria-selected={selected}
+              aria-controls="editor-panel"
+              tabIndex={selected ? 0 : -1}
+              aria-label={label}
+              title={label}
+              className={`activity__item ${selected ? 'activity__item--active' : ''}`}
+              onClick={() => onTab(view.id)}
+            >
+              <Icon name={view.icon} size={22} />
+            </button>
+          );
+        })}
+      </div>
       <span className="activity__spacer" />
+      <button type="button" className={`activity__item ${side === 'chat' ? 'activity__item--on' : ''}`} aria-label={t('center.tab.conversation')} title={`${t('center.tab.conversation')} (⌘L)`} aria-pressed={side === 'chat'} onClick={() => onSide('chat')}>
+        <Icon name="chat" size={22} />
+      </button>
+      <button type="button" className={`activity__item ${side === 'agents' ? 'activity__item--on' : ''}`} aria-label={t('activity.agents')} title={t('activity.agents')} aria-pressed={side === 'agents'} onClick={() => onSide('agents')}>
+        <Icon name="agents" size={22} />
+        {pending ? <span className="activity__badge">{pending > 99 ? '99+' : pending}</span> : null}
+      </button>
       <button type="button" className="activity__item" onClick={onOpenSettings} aria-keyshortcuts="Meta+Comma" aria-label={t('topbar.settings')} title={t('topbar.settings')}>
-        <Icon name="settings" size={20} />
+        <Icon name="settings" size={22} />
       </button>
     </nav>
   );

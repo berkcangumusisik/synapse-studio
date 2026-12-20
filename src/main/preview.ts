@@ -140,7 +140,8 @@ export class PreviewManager {
     const w = Math.round(width * scale);
     const h = Math.round(height * scale);
     entry.view.setBounds({ x: Math.round(box.x + (box.width - w) / 2), y: Math.round(box.y + (box.height - h) / 2), width: w, height: h });
-    entry.view.webContents.setZoomFactor(scale);
+    // Zoom from the rounded size, so the page's CSS width stays exactly the device width.
+    entry.view.webContents.setZoomFactor(w / width);
     entry.view.setVisible(!this.hidden);
   }
 

@@ -79,7 +79,6 @@ function AgentCard({ agent }: { agent: AgentStatus }) {
       <div className="agent__row">
         <Avatar who={agent.id} size={18} />
         <span className="list__title agent__name">{t(`agent.${agent.id}`)}</span>
-        {agent.selected?.version && <span className="agent__path">{agent.selected.version.match(/\d+\.\d+[\w.-]*/)?.[0] ?? agent.selected.version}</span>}
         <span className={`status-dot status-dot--${agent.billing.ok ? 'ok' : 'error'}`} aria-hidden="true" />
       </div>
       <span className={`badge badge--${agent.billing.ok ? 'ok' : 'error'} agent__billing`}>{agent.billing.ok ? t('agent.billingOk', { source: agent.billing.source ?? '' }) : reasonText(t, agent.billing.reason ?? 'unknown')}</span>
@@ -88,7 +87,7 @@ function AgentCard({ agent }: { agent: AgentStatus }) {
 }
 
 function LimitsCard({ agent, limits }: { agent: AgentId; limits: ProviderLimits | undefined }) {
-  const { t, formatDate } = useI18n();
+  const { t } = useI18n();
   return (
     <div className="limits" data-testid={`limits-${agent}`}>
       <span className="limits__title">
@@ -102,7 +101,6 @@ function LimitsCard({ agent, limits }: { agent: AgentId; limits: ProviderLimits 
           {limits.windows.map((w) => (
             <LimitBar key={w.id} window={w} />
           ))}
-          {limits.observedAt && <span className="hint">{t('limits.observed', { time: formatDate(limits.observedAt) })}</span>}
           {limits.blockedReason && <p className="limits__blocked">{reasonText(t, limits.blockedReason)}</p>}
         </>
       )}

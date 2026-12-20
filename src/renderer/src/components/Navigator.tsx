@@ -1,15 +1,20 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { Repository } from '@shared/tasks';
 import type { MessageKey } from '@shared/i18n';
 import { useI18n } from '../i18n';
 import type { Studio } from '../studio';
 import { Icon } from './Icon';
+import { ConnectRepoDialog } from './ConnectRepoDialog';
+import { FileIcon } from './FileIcon';
+import type { OpenFile } from './CenterArea';
+import type { FileEntry } from '@shared/files';
 
 /** Explorer-style sidebar: repositories and tasks as two collapsible tree sections. */
-export function Navigator({ studio }: { studio: Studio }) {
+export function Navigator({ studio, openFile, onOpenFile }: { studio: Studio; openFile: OpenFile | null; onOpenFile: (file: OpenFile) => void }) {
   const { t } = useI18n();
   const [reposOpen, setReposOpen] = useState(true);
   const [tasksOpen, setTasksOpen] = useState(true);
+  const [connectOpen, setConnectOpen] = useState(false);
   return (
     <nav className="explorer" aria-label={t('nav.label')}>
       <div className="explorer__title">{t('nav.explorer')}</div>
@@ -20,7 +25,7 @@ export function Navigator({ studio }: { studio: Studio }) {
             {t('nav.repositories')}
           </button>
           {studio.repos.length > 0 && (
-            <button type="button" className="icon-button icon-button--tiny" onClick={() => void studio.connectRepo()} aria-label={t('nav.repositories.connect')} title={t('nav.repositories.connect')}>
+            <button type="button" className="icon-button icon-button--tiny" onClick={() => setConnectOpen(true)} aria-label={t('nav.repositories.connect')} title={t('nav.repositories.connect')}>
               <Icon name="plus" size={14} />
             </button>
           )}
@@ -30,7 +35,7 @@ export function Navigator({ studio }: { studio: Studio }) {
             {studio.repos.length === 0 && (
               <div className="tree__empty">
                 <p className="hint">{t('nav.repositories.empty')}</p>
-                <button type="button" className="button button--primary button--block" onClick={() => void studio.connectRepo()}>
+                <button type="button" className="button button--primary button--block" onClick={() => setConnectOpen(true)}>
                   <Icon name="folder" size={14} />
                   {t('nav.repositories.connect')}
                 </button>
@@ -38,7 +43,7 @@ export function Navigator({ studio }: { studio: Studio }) {
             )}
             <ul className="tree__list">
               {studio.repos.map((repo) => (
-                <RepoItem key={repo.id} repo={repo} studio={studio} />
+                <RepoItem key={repo.id} repo={repo} studio={studio} openFile={openFile} onOpenFile={onOpenFile} />
               ))}
             </ul>
           </>
@@ -91,11 +96,12 @@ export function Navigator({ studio }: { studio: Studio }) {
             </ul>
           ))}
       </section>
+      <ConnectRepoDialog open={connectOpen} onClose={() => setConnectOpen(false)} studio={studio} />
     </nav>
   );
 }
 
-function RepoItem({ repo, studio }: { repo: Repository; studio: Studio }) {
+function RepoItem({ repo, studio, openFile, onOpenFile }: { repo: Repository; studio: Studio; openFile: OpenFile | null; onOpenFile: (file: OpenFile) => void }) {
   const { t } = useI18n();
   const [open, setOpen] = useState(true);
   const [testCommand, setTestCommand] = useState(repo.testCommand ?? '');
@@ -141,8 +147,55 @@ function RepoItem({ repo, studio }: { repo: Repository; studio: Studio }) {
               </button>
             )}
           </form>
+          <FileTree repoId={repo.id} dir="" depth={0} openFile={openFile} onOpenFile={onOpenFile} />
         </div>
       )}
     </li>
+  );
+}
+
+/** Lazily loaded folder listing; folders expand in place, files open in the editor. */
+function FileTree({ repoId, dir, depth, openFile, onOpenFile }: { repoId: string; dir: string; depth: number; openFile: OpenFile | null; onOpenFile: (file: OpenFile) => void }) {
+  const [entries, setEntries] = useState<FileEntry[] | null>(null);
+  const [open, setOpen] = useState<Set<string>>(new Set());
+  useEffect(() => {
+    window.synapse.request('files.list', { repoId, path: dir }).then(setEntries, () => setEntries([]));
+  }, [repoId, dir]);
+  if (!entries) return null;
+  const pad = { paddingLeft: 40 + depth * 12 };
+  return (
+    <ul className="tree__list tree__files" role="group">
+      {entries.map((e) => {
+        const expanded = open.has(e.path);
+        const current = openFile?.repoId === repoId && openFile.path === e.path;
+        return (
+          <li key={e.path}>
+            <button
+              type="button"
+              className="tree__row tree__row--file"
+              style={pad}
+              aria-expanded={e.kind === 'dir' ? expanded : undefined}
+              aria-current={current ? 'true' : undefined}
+              title={e.path}
+              onClick={() => {
+                if (e.kind === 'file') onOpenFile({ repoId, path: e.path });
+                else
+                  setOpen((prev) => {
+                    const next = new Set(prev);
+                    if (next.has(e.path)) next.delete(e.path);
+                    else next.add(e.path);
+                    return next;
+                  });
+              }}
+            >
+              {e.kind === 'dir' ? <Icon name={expanded ? 'chevronDown' : 'chevron'} size={16} className="tree__chevron" /> : <span className="tree__chevronSpace" />}
+              {e.kind === 'file' && <FileIcon name={e.name} />}
+              <span className="tree__label">{e.name}</span>
+            </button>
+            {e.kind === 'dir' && expanded && <FileTree repoId={repoId} dir={e.path} depth={depth + 1} openFile={openFile} onOpenFile={onOpenFile} />}
+          </li>
+        );
+      })}
+    </ul>
   );
 }

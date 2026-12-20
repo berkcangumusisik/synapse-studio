@@ -27,6 +27,7 @@ test('index, search, memory and workstreams', async () => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.getByRole('button', { name: /^Türkçe/ }).click();
   await page.getByRole('button', { name: 'Repo bağla' }).click();
+  await page.getByRole('button', { name: 'Yerel klasör seç…' }).click();
 
   await page.getByRole('tab', { name: 'Proje' }).click();
   await expect(page.getByText(/\d+ dosya, \d+ atlandı/)).toBeVisible();

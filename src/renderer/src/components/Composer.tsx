@@ -67,7 +67,7 @@ export function Composer({ ref, draft, onDraftChange, prefs, onPrefsChange, stud
           }}
         />
       )}
-      {kind === 'create' && studio.repos.length > 0 && (
+      {kind === 'create' && studio.repos.length > 1 && (
         <fieldset className="composer__repos">
           <legend className="sr-only">{t('composer.repos')}</legend>
           {studio.repos.map((repo) => (
@@ -122,9 +122,15 @@ export function Composer({ ref, draft, onDraftChange, prefs, onPrefsChange, stud
         <span id="response-hint" className="hint composer__hint" title={t('response.hint')}>
           {kind === 'busy' && task && ACTIVE_STATES.includes(task.state) ? t('composer.busy') : ''}
         </span>
-        <button type="submit" className="button button--primary button--send" disabled={!canSubmit} aria-describedby={canSubmit ? undefined : 'send-disabled'}>
-          {kind === 'revise' ? t('composer.revise') : t('composer.create')}
-          <kbd aria-hidden="true">⌘↩</kbd>
+        <button
+          type="submit"
+          className="send"
+          disabled={!canSubmit}
+          aria-describedby={canSubmit ? undefined : 'send-disabled'}
+          aria-label={kind === 'revise' ? t('composer.revise') : t('composer.create')}
+          title={`${kind === 'revise' ? t('composer.revise') : t('composer.create')} (⌘↩)`}
+        >
+          <Icon name="arrowUp" size={16} />
         </button>
         <span id="send-disabled" className="sr-only">
           {t('composer.sendDisabled')}

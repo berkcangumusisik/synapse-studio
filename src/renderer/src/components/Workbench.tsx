@@ -13,7 +13,7 @@ import { SettingsDialog } from './SettingsDialog';
 import { CommandPalette, type PaletteCommand } from './CommandPalette';
 import { ActivityBar } from './ActivityBar';
 import { StatusBar } from './StatusBar';
-import type { CenterTab } from './CenterArea';
+import type { CenterTab, OpenFile } from './CenterArea';
 
 export interface WorkbenchHandle {
   run(command: MenuCommand): void;
@@ -40,6 +40,7 @@ export function Workbench({ ref, prefs, studio, draft, onDraftChange, onLocaleCh
   const [terminalOpen, setTerminalOpen] = useState(false);
   const [tab, setTab] = useState<CenterTab>('diff');
   const [side, setSide] = useState<SideTab>('chat');
+  const [openFile, setOpenFile] = useState<OpenFile | null>(null);
   const [navigatorOpen, setNavigatorOpen] = useState(true);
   const [inspectorOpen, setInspectorOpen] = useState(true);
 
@@ -124,14 +125,21 @@ export function Workbench({ ref, prefs, studio, draft, onDraftChange, onLocaleCh
         onOpenSettings={() => run('open-settings')}
       />
       <Group orientation="horizontal" className="workbench__body">
-        <Panel id="navigator" panelRef={navigator} defaultSize="244px" minSize="180px" maxSize="400px" collapsible className="pane pane--sidebar" onResize={(size) => setNavigatorOpen(size.inPixels > 0)}>
-          <Navigator studio={studio} />
+        <Panel id="navigator" panelRef={navigator} defaultSize="232px" minSize="180px" maxSize="400px" collapsible className="pane pane--sidebar" onResize={(size) => setNavigatorOpen(size.inPixels > 0)}>
+          <Navigator
+            studio={studio}
+            openFile={tab === 'file' ? openFile : null}
+            onOpenFile={(file) => {
+              setOpenFile(file);
+              setTab('file');
+            }}
+          />
         </Panel>
         <Separator className="resize-handle" />
         <Panel id="center" minSize="30%" className="pane pane--center">
           <Group orientation="vertical">
             <Panel id="main" minSize="30%">
-              <CenterArea tab={tab} onTab={setTab} onDraftChange={onDraftChange} onUseForTask={() => openSide('chat')} studio={studio} />
+              <CenterArea tab={tab} file={openFile} onDraftChange={onDraftChange} onUseForTask={() => openSide('chat')} studio={studio} />
             </Panel>
             <Separator className="resize-handle resize-handle--horizontal" />
             <Panel
@@ -148,7 +156,7 @@ export function Workbench({ ref, prefs, studio, draft, onDraftChange, onLocaleCh
           </Group>
         </Panel>
         <Separator className="resize-handle" />
-        <Panel id="inspector" panelRef={inspector} defaultSize="420px" minSize="320px" maxSize="720px" collapsible className="pane pane--sidebar" onResize={(size) => setInspectorOpen(size.inPixels > 0)}>
+        <Panel id="inspector" panelRef={inspector} defaultSize="380px" minSize="300px" maxSize="720px" collapsible className="pane pane--sidebar" onResize={(size) => setInspectorOpen(size.inPixels > 0)}>
           <ChatPanel side={side} onSide={setSide} draft={draft} onDraftChange={onDraftChange} composerRef={composer} prefs={prefs} onPrefsChange={onPrefsChange} studio={studio} />
         </Panel>
       </Group>

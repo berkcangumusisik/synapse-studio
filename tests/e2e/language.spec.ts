@@ -34,6 +34,7 @@ const menuLabels = (app: ElectronApplication) => app.evaluate(({ Menu }) => Menu
 /** Connect the repository and create a task that ends awaiting approval with a real plan. */
 async function createPlannedTask(page: Page, prompt: string) {
   await page.getByRole('button', { name: 'Repo bağla' }).click();
+  await page.getByRole('button', { name: 'Yerel klasör seç…' }).click();
   await expect(page.getByRole('navigation').getByText(repo.split('/').pop()!)).toBeVisible();
   await page.getByRole('textbox', { name: 'Mesaj' }).fill(prompt);
   await page.getByRole('button', { name: 'Görev oluştur' }).click();
@@ -126,7 +127,7 @@ test('approved task runs implement → review → tests and shows evidence, diff
   await page.getByRole('button', { name: 'Kaydet' }).click();
   await expect(page.getByRole('button', { name: 'Kaydet' })).toHaveCount(0);
   await page.getByRole('button', { name: 'Uygulamayı onayla' }).click();
-  await expect(page.getByText(/Değişiklikler synapse\/etkinlik-listesine-filtre-ekle-.* branch'inde/)).toBeVisible({ timeout: 20000 });
+  await expect(page.getByText(/synapse\/etkinlik-listesine-filtre-ekle-.* branch'indeki değişiklikler/)).toBeVisible({ timeout: 20000 });
   await expect(page.getByRole('region', { name: 'Codex review, tur 1' })).toContainText('İsim Türkçe');
   await expect(page.getByRole('region', { name: 'Testler: ' + repo.split('/').pop() })).toContainText('Geçti');
   await expect(page.getByTestId('limits-codex')).toContainText('Kısa pencere');
@@ -151,8 +152,9 @@ test('a non-subscription billing source blocks agents in the UI and sends nothin
   fakes.configure({ claude: { authStatus: { loggedIn: true, authMethod: 'console_api_key', apiProvider: 'firstParty' } } });
   const { app, page } = await launch();
   await page.getByRole('button', { name: /^Türkçe/ }).click();
-  await expect(page.getByTestId('agent-claude')).toContainText('API anahtarıyla faturalandırılıyor; çalıştırılmaz');
+  await expect(page.getByTestId('agent-claude')).toContainText('API anahtarı üzerinden ücretlendirildiği');
   await page.getByRole('button', { name: 'Repo bağla' }).click();
+  await page.getByRole('button', { name: 'Yerel klasör seç…' }).click();
   await page.getByRole('textbox', { name: 'Mesaj' }).fill('x');
   await page.getByRole('button', { name: 'Görev oluştur' }).click();
   await page.getByRole('button', { name: 'Gönder ve planla' }).click();
@@ -166,7 +168,7 @@ test('command palette finds language commands in either language and switches', 
   const { app, page } = await launch();
   await page.getByRole('button', { name: /^Türkçe/ }).click();
   await page.getByRole('button', { name: /Komut paleti/ }).click();
-  const input = page.getByRole('combobox', { name: 'Bir komut yazın' });
+  const input = page.getByRole('combobox', { name: 'Komut yazın' });
   await input.fill('ingilizce');
   const options = page.getByRole('listbox', { name: 'Komut paleti' }).getByRole('option');
   await expect(options).toHaveCount(1);

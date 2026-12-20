@@ -159,6 +159,24 @@ export class DeviceHub {
     await run(adb, ['-s', device.id, 'shell', ...args], env, 15_000);
   }
 
+  /** Opens a local dev server address in the device's browser. Only loopback http URLs are allowed. */
+  async openUrl(device: DeviceInfo, url: string): Promise<void> {
+    const parsed = new URL(url);
+    if (parsed.protocol !== 'http:' || !['127.0.0.1', 'localhost'].includes(parsed.hostname)) throw new Error('url_not_local');
+    const port = parsed.port || '80';
+    const env = await this.env();
+    if (device.kind === 'ios') {
+      // The simulator shares the Mac's network, so 127.0.0.1 is the Mac itself.
+      await run('/usr/bin/xcrun', ['simctl', 'openurl', device.id, parsed.href], env, 15_000);
+      return;
+    }
+    const adb = await this.tool('adb');
+    if (!adb) throw new Error('adb_missing');
+    // adb reverse maps the emulator's own 127.0.0.1:port to the Mac's port.
+    await run(adb, ['-s', device.id, 'reverse', `tcp:${port}`, `tcp:${port}`], env, 15_000);
+    await run(adb, ['-s', device.id, 'shell', 'am', 'start', '-a', 'android.intent.action.VIEW', '-d', `http://127.0.0.1:${port}${parsed.pathname}${parsed.search}`], env, 15_000);
+  }
+
   /** Device locale. Needs a restart of the device's UI, so the caller asks the user first. */
   async setLocale(device: DeviceInfo, locale: string): Promise<void> {
     const env = await this.env();

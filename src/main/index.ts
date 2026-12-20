@@ -22,6 +22,7 @@ import { copyFileSync, readFileSync } from 'node:fs';
 import type { DeviceInfo, DeviceInput, DeviceTarget, TrimRange } from '@shared/recording';
 import type { ExportRequest } from '@shared/export';
 import type { PreviewBounds, PreviewSpec } from '@shared/preview';
+import { cloneRepo, defaultCloneParent, githubRepos, githubStatus } from './github';
 
 app.setName('Synapse Studio');
 // Tests and contributors can point the app at a throwaway data folder; real data is never touched.
@@ -215,6 +216,7 @@ function registerIpc(): void {
     return frame ? `data:${frame.mime};base64,${frame.data.toString('base64')}` : null;
   });
   ipcMain.handle('devices:input', async (event, device: DeviceInfo, input: DeviceInput) => (trusted(event), deviceHub.input(device, input)));
+  ipcMain.handle('devices:openUrl', async (event, id: string, url: string) => (trusted(event), deviceHub.openUrl(await findDevice(id), String(url))));
   ipcMain.handle('devices:locale', async (event, device: DeviceInfo, locale: string) => (trusted(event), deviceHub.setLocale(device, String(locale))));
 
   // Visual regression: baselines are app-owned PNGs keyed by source, device, locale and theme.
@@ -305,6 +307,30 @@ function registerIpc(): void {
     if (picked.canceled || !picked.filePaths[0]) return null;
     requestLog.push('repos.add');
     return core!.request('repos.add', { path: picked.filePaths[0] });
+  });
+
+  // GitHub: list the signed-in account's repositories and clone one into a folder the user picked here.
+  let cloneParent: string | null = null;
+  ipcMain.handle('github:status', async (event) => {
+    if (!isTrustedSender(event)) throw new Error('Untrusted sender');
+    return { ...(await githubStatus()), parent: cloneParent ?? defaultCloneParent() };
+  });
+  ipcMain.handle('github:repos', async (event) => {
+    if (!isTrustedSender(event)) throw new Error('Untrusted sender');
+    return githubRepos();
+  });
+  ipcMain.handle('github:chooseParent', async (event) => {
+    if (!isTrustedSender(event) || !mainWindow) throw new Error('Untrusted sender');
+    const picked = await dialog.showOpenDialog(mainWindow, { properties: ['openDirectory', 'createDirectory'], defaultPath: cloneParent ?? defaultCloneParent() });
+    if (!picked.canceled && picked.filePaths[0]) cloneParent = picked.filePaths[0];
+    return cloneParent ?? defaultCloneParent();
+  });
+  ipcMain.handle('github:clone', async (event, fullName: unknown) => {
+    if (!isTrustedSender(event)) throw new Error('Untrusted sender');
+    if (typeof fullName !== 'string') throw new Error('invalid_name');
+    const path = await cloneRepo(fullName, cloneParent ?? defaultCloneParent());
+    requestLog.push('repos.add');
+    return core!.request('repos.add', { path });
   });
 }
 

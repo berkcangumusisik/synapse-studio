@@ -7,7 +7,7 @@ export type Locale = (typeof LOCALES)[number];
 export type ResponseLanguage = 'follow' | Locale;
 export type ThemePreference = 'system' | 'light' | 'dark';
 export type MotionPreference = 'system' | 'reduce';
-export const DARK_THEMES = ['modern', 'cursor', 'classic', 'warm', 'midnight'] as const;
+export const DARK_THEMES = ['black', 'modern', 'cursor', 'classic', 'warm', 'midnight'] as const;
 export type DarkTheme = (typeof DARK_THEMES)[number];
 
 export interface Preferences {
@@ -23,12 +23,13 @@ export interface Preferences {
 export const DEFAULT_PREFERENCES: Preferences = {
   locale: null,
   responseLanguage: 'follow',
-  theme: 'system',
-  darkTheme: 'modern',
+  theme: 'dark',
+  darkTheme: 'black',
   motion: 'system',
 };
 
 import type { AgentStatus, AgentId, ProviderLimits } from './agents';
+import type { FileContent, FileEntry } from './files';
 import type { Repository, RepoDiff, Task, TaskEvent } from './tasks';
 import type { IndexStatus, L10nReport, Memory, MemoryKind, ProjectMap, SearchHit } from './project';
 import type { DevServerStatus, PrototypeSet, VariantKey } from './preview';
@@ -81,6 +82,8 @@ export interface CoreMethods {
   'locales.detect': { params: { repoId: string }; result: string[] };
   'l10n.audit': { params: { repoId: string }; result: L10nReport };
   'project.map': { params: { repoId: string }; result: ProjectMap };
+  'files.list': { params: { repoId: string; path: string }; result: FileEntry[] };
+  'files.read': { params: { repoId: string; path: string }; result: FileContent };
   'prototypes.list': { params: undefined; result: PrototypeSet[] };
   'prototypes.create': {
     params: { brief: string; device: string; locale: string; repoId: string | null; variants: { key: VariantKey; provider: 'claude' | 'codex'; model: string; direction: string }[] };
@@ -113,7 +116,7 @@ export const CORE_METHODS: readonly CoreMethod[] = [
   'tasks.list', 'tasks.events', 'tasks.create', 'tasks.startPlanning', 'tasks.revise', 'tasks.planOnly', 'tasks.approve',
   'tasks.cancel', 'tasks.acceptFindings', 'tasks.diff', 'tasks.resume', 'tasks.choosePlan', 'index.status', 'index.update', 'index.search',
   'memory.list', 'memory.create', 'memory.update', 'memory.confirm', 'memory.delete', 'servers.list', 'servers.start',
-  'servers.stop', 'locales.detect', 'l10n.audit', 'project.map', 'prototypes.list', 'prototypes.create', 'prototypes.generate', 'prototypes.regenerate',
+  'servers.stop', 'locales.detect', 'l10n.audit', 'project.map', 'files.list', 'files.read', 'prototypes.list', 'prototypes.create', 'prototypes.generate', 'prototypes.regenerate',
   'prototypes.combine', 'prototypes.note', 'prototypes.choose', 'prototypes.stop', 'prototypes.delete', 'prototypes.entry',
 ];
 

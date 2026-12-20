@@ -45,8 +45,9 @@ test('dev server preview: device, locale, theme, side by side, isolation and scr
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.getByRole('button', { name: /^Türkçe/ }).click();
   await page.getByRole('button', { name: 'Repo bağla' }).click();
+  await page.getByRole('button', { name: 'Yerel klasör seç…' }).click();
   await page.getByRole('tab', { name: 'Önizleme' }).click();
-  await page.getByRole('textbox', { name: /Dev komutu/ }).fill('node server.js');
+  await page.getByRole('textbox', { name: /Dev server komutu/ }).fill('node server.js');
   await page.getByRole('button', { name: 'Başlat' }).click();
   await expect(page.getByText(/Çalışıyor · http:\/\/127\.0\.0\.1:\d+\//)).toBeVisible({ timeout: 20000 });
   await expect.poll(() => inPreview(app, 'preview-0', 'document.title')).toBe('blocked'); // external request cancelled
@@ -71,7 +72,7 @@ test('dev server preview: device, locale, theme, side by side, isolation and scr
   await expect.poll(() => inPreview(app, 'preview-0', 'navigator.language')).toBe('de');
   expect(await inPreview(app, 'preview-0', 'document.getElementById("a").textContent')).toBe('accept=de');
 
-  await page.getByRole('checkbox', { name: 'Yan yana iki locale' }).check();
+  await page.getByRole('checkbox', { name: "İki locale'i karşılaştır" }).check();
   await expect.poll(() => inPreview(app, 'preview-1', 'navigator.language')).toBe('en');
   await page.waitForTimeout(500);
   await page.screenshot({ path: join(SHOTS, '09-preview-side-by-side-tr.png') });
@@ -79,13 +80,13 @@ test('dev server preview: device, locale, theme, side by side, isolation and scr
   await capturePreview(app, 'preview-1', join(SHOTS, '09c-preview-locale-en-dark.png'));
 
   // Visual regression: baseline, unchanged compare, then a change is detected.
-  await page.getByRole('button', { name: 'Referans kaydet' }).first().click();
+  await page.getByRole('button', { name: 'Referansı kaydet' }).first().click();
   await expect(page.getByTestId('visual-0')).toHaveText('Referans kaydedildi.');
   await page.getByRole('button', { name: 'Karşılaştır' }).first().click();
   await expect(page.getByTestId('visual-0')).toHaveText('Değişiklik yok');
   await inPreview(app, 'preview-0', 'document.querySelector("h1").textContent = "Değişti"; document.body.style.background = "#ff8800"');
   await page.getByRole('button', { name: 'Karşılaştır' }).first().click();
-  await expect(page.getByTestId('visual-0')).toHaveText(/^%\d+(,\d+)? değişti$/);
+  await expect(page.getByTestId('visual-0')).toHaveText(/^Değişim: %\d+(,\d+)?$/);
   await expect(page.getByRole('img', { name: 'Fark görüntüsü' })).toBeVisible();
 
   await page.getByRole('button', { name: 'Ekran görüntüsü' }).first().click();
@@ -133,7 +134,7 @@ test('three prototypes: packet, generate, compare, note, combine into D, choose 
   await p.getByRole('textbox', { name: 'Birleştir' }).fill("A'nın renkleri, B'nin navigasyonu, C'nin kartları");
   await p.getByRole('button', { name: "D'yi oluştur" }).click();
   await expect(p.getByTestId('variant-D')).toContainText('hazır', { timeout: 15000 });
-  await p.getByTestId('variant-D').getByRole('button', { name: 'Bunu seç' }).click();
+  await p.getByTestId('variant-D').getByRole('button', { name: 'Seç', exact: true }).click();
   await expect(p.getByText('Seçilen: D')).toBeVisible();
   const previewIds = () => app.evaluate(() => (globalThis as unknown as { __synapsePreviews: { ids(): string[] } }).__synapsePreviews.ids());
   await expect.poll(async () => (await previewIds()).some((id) => id.endsWith('-D'))).toBe(true);
@@ -143,7 +144,7 @@ test('three prototypes: packet, generate, compare, note, combine into D, choose 
   const combineTurn = fakes.calls().filter((c) => c.agent === 'claude' && c.kind === 'turn').pop()!;
   expect(String(combineTurn.text)).toContain('Navigasyon çok iyi');
   await p.getByRole('button', { name: 'Seçileni uygulama görevine dönüştür' }).click();
-  await expect(p.getByRole('textbox', { name: 'Mesaj' })).toHaveValue(/Prototip D'yi gerçek uygulamada uygula/);
+  await expect(p.getByRole('textbox', { name: 'Mesaj' })).toHaveValue(/D prototipini uygulamaya aktar/);
   await app.close();
   rmSync(userData, { recursive: true, force: true });
 });

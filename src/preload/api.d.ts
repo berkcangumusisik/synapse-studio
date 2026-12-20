@@ -1,3 +1,4 @@
+import type { GitHubRepo, GitHubStatus } from '@shared/github';
 import type { CoreEventMessage, CoreMethods, CoreMethod, MenuCommand, Preferences } from '../shared/types';
 import type { Repository } from '../shared/tasks';
 import type { DocumentEntry, PreviewBounds, PreviewSpec } from '../shared/preview';
@@ -12,6 +13,12 @@ export interface SynapseApi {
   onCoreEvent(listener: (event: CoreEventMessage) => void): () => void;
   /** Opens the native folder picker; returns the connected repository or null if cancelled. */
   pickRepository(): Promise<Repository | null>;
+  github: {
+    status(): Promise<GitHubStatus & { parent: string }>;
+    repos(): Promise<GitHubRepo[]>;
+    chooseParent(): Promise<string>;
+    clone(fullName: string): Promise<Repository>;
+  };
   /** Saves a memory backup through the native save dialog; returns the path or null. */
   exportMemory(): Promise<string | null>;
   exports: {
@@ -48,6 +55,7 @@ export interface SynapseApi {
     frame(device: DeviceInfo): Promise<string | null>;
     input(device: DeviceInfo, input: DeviceInput): Promise<void>;
     locale(device: DeviceInfo, locale: string): Promise<void>;
+    openUrl(id: string, url: string): Promise<void>;
   };
   visual: {
     baseline(id: string, key: string): Promise<boolean>;

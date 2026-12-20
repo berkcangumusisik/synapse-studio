@@ -28,7 +28,7 @@ describe('Store', () => {
     first.setPreferences({ theme: 'dark' });
     first.close();
     const second = new Store(path);
-    expect(second.getPreferences()).toEqual({ locale: 'tr', responseLanguage: 'en', theme: 'dark', darkTheme: 'modern', motion: 'system' });
+    expect(second.getPreferences()).toEqual({ locale: 'tr', responseLanguage: 'en', theme: 'dark', darkTheme: 'black', motion: 'system' });
     second.close();
   });
 
@@ -64,7 +64,7 @@ describe('Store', () => {
 
 describe('sanitizePreferences', () => {
   it('drops an unknown dark palette', () => {
-    expect(sanitizePreferences({ darkTheme: 'neon' }).darkTheme).toBe('modern');
+    expect(sanitizePreferences({ darkTheme: 'neon' }).darkTheme).toBe('black');
     expect(sanitizePreferences({ darkTheme: 'cursor' }).darkTheme).toBe('cursor');
   });
 
@@ -73,7 +73,7 @@ describe('sanitizePreferences', () => {
       locale: 'en',
       responseLanguage: 'follow',
       theme: 'light',
-      darkTheme: 'modern',
+      darkTheme: 'black',
       motion: 'reduce',
     });
   });

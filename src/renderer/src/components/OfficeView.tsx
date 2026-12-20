@@ -1,225 +1,375 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
 import type { MessageKey } from '@shared/i18n';
 import { useI18n } from '../i18n';
 import type { Studio } from '../studio';
-import { deriveScene, type Desk, type Person, type Spot } from '../office';
+import { deriveScene, type Person, type Spot } from '../office';
 
-const COLORS: Record<Desk['id'], { main: string; soft: string; hair: string }> = {
-  claude: { main: '#d97757', soft: '#f6d5c8', hair: '#5a3825' },
-  codex: { main: '#10a37f', soft: '#c6efe2', hair: '#2b2b2b' },
-  synapse: { main: '#5b6cf0', soft: '#d9ddff', hair: '#7a4b2a' },
+// A top-down pixel-art office. Every sprite is original and drawn here as a grid of palette letters;
+// the room is 30×17 tiles of 16 px, scaled up with crisp edges. People move only on real task events.
+
+const TILE = 16;
+const W = 30 * TILE;
+const H = 17 * TILE;
+
+type Palette = Record<string, string>;
+
+const BASE: Palette = { k: '#1d1b26', s: '#f2c79b', S: '#d9a174', e: '#1d1b26', w: '#ffffff', p: '#2f3446', P: '#242838', b: '#141218' };
+const LOOKS: Record<Person['id'] | 'you', Palette> = {
+  claude: { h: '#6b3f26', H: '#4e2c1a', c: '#d97757', C: '#b4573a' },
+  codex: { h: '#2b2b30', H: '#18181c', c: '#10a37f', C: '#0b7a5f' },
+  synapse: { h: '#e0b04f', H: '#b88a2e', c: '#5b6cf0', C: '#4152c9' },
+  you: { h: '#3a2a20', H: '#261a13', c: '#7b8494', C: '#5c6472' },
 };
 
-/** Where each spot is on the 1000×520 floor plan (feet position). */
-const SPOTS: Record<Spot, { x: number; y: number }> = {
-  user: { x: 130, y: 232 },
-  visitUser: { x: 222, y: 236 },
-  claudeDesk: { x: 380, y: 232 },
-  visitClaude: { x: 470, y: 238 },
-  codexDesk: { x: 640, y: 232 },
-  visitCodex: { x: 730, y: 238 },
-  meetingLeft: { x: 460, y: 384 },
-  meetingRight: { x: 580, y: 384 },
-  bench: { x: 880, y: 262 },
-  lounge1: { x: 770, y: 438 },
-  lounge2: { x: 850, y: 444 },
-  lounge3: { x: 930, y: 438 },
-};
+// 12×18 character, facing the viewer.
+const FRONT = [
+  '...kkkkkk...',
+  '..khhhhhhk..',
+  '.khhhhhhhhk.',
+  '.khsssssshk.',
+  '.kssesssesk.',
+  '.kssssssssk.',
+  '..ksSSSSsk..',
+  '....kssk....',
+  '..kcccccck..',
+  '.kcccwwccck.',
+  'kCccccccccCk',
+  'kCccccccccCk',
+  'ksCCCCCCCCsk',
+  '.kppppppppk.',
+  '.kpppkkpppk.',
+  '.kppk..kppk.',
+  '.kppk..kppk.',
+  '.kbbk..kbbk.',
+];
+// Seen from behind (walking away, sitting at a desk).
+const BACK = FRONT.map((row, i) => (i >= 3 && i <= 5 ? '.khhhhhhhhk.' : i === 6 ? '..khHHHHhk..' : i === 9 ? '.kcccccccck.' : row));
+const legs = (frame: string[], a: string[]) => [...frame.slice(0, 15), ...a];
+const WALK_A = ['.kppk..kppk.', '.kbbk..kppk.', '.......kbbk.'];
+const WALK_B = ['.kppk..kppk.', '.kppk..kbbk.', '.kbbk.......'];
 
-/** An office floor: people walk between desks, the meeting table and the lounge as real task states change. */
+/** Turns a sprite grid into one <path> per colour. */
+function Sprite({ rows, palette }: { rows: string[]; palette: Palette }) {
+  const paths = useMemo(() => {
+    const byColor = new Map<string, string>();
+    rows.forEach((row, ry) =>
+      [...row].forEach((ch, rx) => {
+        const color = palette[ch];
+        if (!color) return;
+        byColor.set(color, `${byColor.get(color) ?? ''}M${rx} ${ry}h1v1h-1z`);
+      }),
+    );
+    return [...byColor];
+  }, [rows, palette]);
+  return (
+    <>
+      {paths.map(([color, d]) => (
+        <path key={color} d={d} fill={color} />
+      ))}
+    </>
+  );
+}
+
+// Where people stand (feet, in room pixels). Desk seats face the monitors (backs to the viewer).
+const DESKS = { you: 2, claude: 10, codex: 18 } as const;
+const seat = (left: number) => ({ x: (left + 2) * TILE, y: 8 * TILE + 6 });
+type Place = Spot | 'shelf';
+const PLACES: Record<Place, { x: number; y: number; sit?: boolean; back?: boolean }> = {
+  user: { ...seat(DESKS.you), sit: true, back: true },
+  claudeDesk: { ...seat(DESKS.claude), sit: true, back: true },
+  codexDesk: { ...seat(DESKS.codex), sit: true, back: true },
+  visitUser: { x: (DESKS.you + 4) * TILE + 10, y: 8 * TILE + 10 },
+  visitClaude: { x: (DESKS.claude + 4) * TILE + 10, y: 8 * TILE + 10 },
+  visitCodex: { x: (DESKS.codex + 4) * TILE + 10, y: 8 * TILE + 10 },
+  meetingLeft: { x: 11 * TILE, y: 13 * TILE + 4 },
+  meetingRight: { x: 15 * TILE + 8, y: 13 * TILE + 4 },
+  bench: { x: 25 * TILE, y: 11 * TILE + 4 },
+  shelf: { x: 26 * TILE, y: 5 * TILE + 6, back: true },
+  lounge1: { x: 22 * TILE + 8, y: 15 * TILE + 6 },
+  lounge2: { x: 25 * TILE, y: 15 * TILE + 8 },
+  lounge3: { x: 27 * TILE + 8, y: 15 * TILE + 6 },
+};
+const AISLE_Y = 10 * TILE + 4;
+const SPEED = 48; // room pixels per second
+
 export function OfficeView({ studio }: { studio: Studio }) {
   const { t } = useI18n();
   const people = deriveScene(studio.tasks, studio.latestEvents);
-  const busy = people.filter((p) => p.activity !== 'idle').length;
   const working = ['writing', 'reading', 'reviewing', 'thinking', 'denied'];
-  const deskOn = (desk: Spot) => people.some((p) => p.spot === desk && working.includes(p.activity));
+  const screenOn = (desk: Spot) => people.some((p) => p.spot === desk && working.includes(p.activity));
   const benchOn = people.some((p) => p.id === 'synapse' && p.spot === 'bench');
   const activeTask = [...studio.tasks].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).find((task) => !['planned', 'ready', 'cancelled', 'failed'].includes(task.state));
+  const busy = people.filter((p) => p.activity !== 'idle').length;
+  const usage = (id: Person['id']) => {
+    if (id === 'synapse') return null;
+    const used = (studio.agents?.limits[id]?.windows ?? []).map((w) => w.usedPercent ?? 0);
+    return used.length ? Math.max(...used) : null;
+  };
   return (
-    <div className="office">
-      <header className="office__head">
-        <h2 className="timeline__title">{t('office.title')}</h2>
-        <span className="office__live">
-          <span className={`office__dot ${busy ? 'office__dot--on' : ''}`} aria-hidden="true" />
-          {t('office.activeCount', { count: busy })}
-        </span>
-        <span className="hint">{t('office.note')}</span>
+    <div className="pixel-office">
+      <header className="pixel-office__head">
+        <span className={`office__dot ${busy ? 'office__dot--on' : ''}`} aria-hidden="true" />
+        <span>{t('office.activeCount', { count: busy })}</span>
+        {activeTask && <span className="pixel-office__task">{activeTask.title}</span>}
       </header>
-      <div className="floor">
-        <svg className="floor__plan" viewBox="0 0 1000 520" aria-hidden="true">
-          <defs>
-            <pattern id="planks" width="120" height="26" patternUnits="userSpaceOnUse">
-              <rect width="120" height="26" className="floor__wood" />
-              <line x1="0" y1="25.5" x2="120" y2="25.5" className="floor__seam" />
-              <line x1="60" y1="0" x2="60" y2="26" className="floor__seam" />
-            </pattern>
-            <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0" stopColor="#9fd3ff" />
-              <stop offset="1" stopColor="#dff1ff" />
-            </linearGradient>
-            <radialGradient id="light" cx="0.5" cy="0" r="0.9">
-              <stop offset="0" stopColor="#fff8e6" stopOpacity="0.55" />
-              <stop offset="1" stopColor="#fff8e6" stopOpacity="0" />
-            </radialGradient>
-          </defs>
-          <rect width="1000" height="520" fill="url(#planks)" />
-          <rect width="1000" height="520" fill="url(#light)" />
-          {/* wall with windows, clock and shelf */}
-          <rect width="1000" height="78" className="floor__wall" />
-          <rect y="74" width="1000" height="6" className="floor__skirting" />
-          {[150, 345, 540].map((x) => (
-            <g key={x}>
-              <rect x={x} y="12" width="150" height="50" rx="4" fill="url(#sky)" className="floor__window" />
-              <line x1={x + 75} y1="12" x2={x + 75} y2="62" className="floor__frame" />
-            </g>
-          ))}
-          <circle cx="760" cy="38" r="22" className="floor__clock" />
-          <line x1="760" y1="38" x2="760" y2="24" className="floor__hand" />
-          <line x1="760" y1="38" x2="771" y2="42" className="floor__hand" />
-          <rect x="830" y="14" width="140" height="50" rx="4" className="floor__shelf" />
-          {[0, 1, 2, 3, 4, 5, 6, 7].map((i) => (
-            <rect key={i} x={838 + i * 16} y={i % 2 ? 24 : 20} width="12" height={i % 2 ? 36 : 40} rx="2" className={`floor__book floor__book--${i % 4}`} />
-          ))}
-          {/* desks */}
-          <Workstation x={130} label={t('office.you')} on={people.some((p) => p.spot === 'visitUser')} color="#5b6cf0" />
-          <Workstation x={380} label="Claude" on={deskOn('claudeDesk')} color={COLORS.claude.main} />
-          <Workstation x={640} label="Codex" on={deskOn('codexDesk')} color={COLORS.codex.main} />
-          {/* meeting area with a whiteboard showing the real active task */}
-          <rect x="300" y="300" width="130" height="70" rx="6" className="floor__board" />
-          <text x="312" y="322" className="floor__boardTitle">
-            {t('office.board')}
-          </text>
-          <text x="312" y="344" className="floor__boardText">
-            {(activeTask?.title ?? '—').slice(0, 18)}
-          </text>
-          <ellipse cx="520" cy="420" rx="160" ry="62" className="floor__rug" />
-          <ellipse cx="520" cy="414" rx="92" ry="34" className="floor__table" />
-          {[-60, 0, 60].map((dx) => (
-            <circle key={dx} cx={520 + dx} cy="372" r="11" className="floor__stool" />
-          ))}
-          <text x="520" y="419" textAnchor="middle" className="floor__label floor__label--onTable">
-            {t('office.meeting')}
-          </text>
-          {/* test bench */}
-          <rect x="828" y="112" width="104" height="100" rx="10" className="floor__bench" />
-          {[0, 1, 2].map((i) => (
-            <g key={i}>
-              <rect x="840" y={124 + i * 26} width="80" height="18" rx="3" className="floor__rack" />
-              <circle cx="852" cy={133 + i * 26} r="3.5" className={`floor__led ${benchOn ? 'floor__led--on' : ''}`} />
-              <circle cx="864" cy={133 + i * 26} r="3.5" className={`floor__led ${benchOn ? 'floor__led--on floor__led--late' : ''}`} />
-            </g>
-          ))}
-          <text x="880" y="104" textAnchor="middle" className="floor__label">
-            {t('office.bench')}
-          </text>
-          {/* lounge */}
-          <text x="850" y="478" textAnchor="middle" className="floor__label">
-            {t('office.lounge')}
-          </text>
-          <rect x="730" y="362" width="240" height="40" rx="14" className="floor__sofaBack" />
-          <rect x="730" y="392" width="240" height="56" rx="18" className="floor__sofa" />
-          {[770, 850, 930].map((x) => (
-            <rect key={x} x={x - 32} y="398" width="64" height="40" rx="12" className="floor__cushion" />
-          ))}
-          <rect x="680" y="430" width="34" height="56" rx="6" className="floor__machine" />
-          <rect x="688" y="440" width="18" height="10" rx="2" className="floor__machineScreen" />
-          <circle cx="697" cy="470" r="5" className="floor__cup" />
-          {/* plants */}
-          {[
-            [36, 470],
-            [980, 470],
-            [262, 470],
-            [970, 128],
-          ].map(([x, y]) => (
-            <g key={`${x}-${y}`} className="floor__plant">
-              <ellipse cx={x} cy={y! + 18} rx="16" ry="4" className="floor__shadow" />
-              <rect x={x! - 11} y={y! - 2} width="22" height="20" rx="5" className="floor__pot" />
-              <circle cx={x! - 8} cy={y! - 12} r="11" />
-              <circle cx={x! + 8} cy={y! - 12} r="11" />
-              <circle cx={x} cy={y! - 22} r="12" />
-            </g>
-          ))}
+      <div className="pixel-office__stage">
+        <svg className="pixel-office__room" viewBox={`0 0 ${W} ${H}`} shapeRendering="crispEdges" role="img" aria-label={t('office.title')}>
+          <Room screenOn={screenOn} benchOn={benchOn} task={activeTask?.title} t={t} />
+          <Walker id="you" place="user" activity="writing" sign="none" label={t('office.you')} />
+          {people.map((p) => {
+            const place: Place = p.activity === 'reading' && (p.spot === 'claudeDesk' || p.spot === 'codexDesk') ? 'shelf' : p.spot;
+            return <Walker key={p.id} id={p.id} place={place} activity={p.activity} sign={p.sign} label={p.id === 'synapse' ? 'Synapse' : t(`agent.${p.id}`)} usage={usage(p.id)} />;
+          })}
+          <DeskFronts />
         </svg>
         {people.map((p) => (
-          <Walker key={p.id} person={p} />
+          <span key={p.id} className="sr-only" data-testid={`desk-${p.id}`} data-spot={p.spot}>
+            {p.id === 'synapse' ? 'Synapse' : t(`agent.${p.id}`)}: {t(`office.${p.activity}` as MessageKey)}
+            {p.task ? ` · ${p.task.title}` : ''}
+          </span>
         ))}
       </div>
-      <div className="office__cards">
+      <ul className="pixel-office__legend">
         {people.map((p) => (
-          <div key={p.id} className={`station__card station--${p.activity}`} style={{ ['--agent' as string]: COLORS[p.id].main, ['--agent-soft' as string]: COLORS[p.id].soft }}>
-            <div className="station__title">
-              <strong>{p.id === 'synapse' ? 'Synapse' : t(`agent.${p.id}`)}</strong>
-              <span className="station__status">{t(`office.${p.activity}` as MessageKey)}</span>
-            </div>
-            <span className="station__task">{p.task?.title ?? t('office.noTask')}</span>
-            {p.detail && <code className="station__detail">{p.detail}</code>}
-          </div>
+          <li key={p.id}>
+            <span className="pixel-office__swatch" style={{ background: LOOKS[p.id].c }} aria-hidden="true" />
+            <strong>{p.id === 'synapse' ? 'Synapse' : t(`agent.${p.id}`)}</strong>
+            <span>{t(`office.${p.activity}` as MessageKey)}</span>
+          </li>
         ))}
-      </div>
+      </ul>
     </div>
   );
 }
 
-function Workstation({ x, label, on, color }: { x: number; label: string; on: boolean; color: string }) {
+function Walker({ id, place, activity, sign, label, usage }: { id: Person['id'] | 'you'; place: Place; activity: string; sign: Person['sign']; label: string; usage?: number | null }) {
+  const target = PLACES[place];
+  const [pos, setPos] = useState({ x: target.x, y: target.y });
+  const [moving, setMoving] = useState<{ ms: number; up: boolean } | null>(null);
+  const timers = useRef<number[]>([]);
+  useEffect(() => {
+    // Walk along the aisle: out to the corridor, across, then in to the target.
+    timers.current.forEach(clearTimeout);
+    timers.current = [];
+    const from = pos;
+    if (from.x === target.x && from.y === target.y) return;
+    const path = [
+      { x: from.x, y: AISLE_Y },
+      { x: target.x, y: AISLE_Y },
+      { x: target.x, y: target.y },
+    ];
+    let at = from;
+    let delay = 0;
+    for (const step of path) {
+      const ms = (Math.hypot(step.x - at.x, step.y - at.y) / SPEED) * 1000;
+      if (ms < 1) continue;
+      const up = step.y < at.y;
+      timers.current.push(
+        window.setTimeout(() => {
+          setMoving({ ms, up });
+          setPos(step);
+        }, delay),
+      );
+      delay += ms;
+      at = step;
+    }
+    timers.current.push(window.setTimeout(() => setMoving(null), delay));
+    return () => timers.current.forEach(clearTimeout);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [place]);
+
+  const palette = useMemo(() => ({ ...BASE, ...LOOKS[id] }), [id]);
+  const arrived = !moving;
+  const sitting = arrived && target.sit;
+  const back = moving ? moving.up : (target.back ?? false);
+  const frame = back ? BACK : FRONT;
+  const typing = sitting && (activity === 'writing' || activity === 'reviewing');
   return (
-    <g style={{ ['--glow' as string]: color }}>
-      <ellipse cx={x} cy="186" rx="82" ry="8" className="floor__shadow" />
-      <rect x={x - 76} y="118" width="152" height="62" rx="10" className="floor__desk" />
-      <rect x={x - 76} y="172" width="152" height="8" rx="4" className="floor__deskEdge" />
-      <rect x={x - 30} y="124" width="60" height="34" rx="4" className={`floor__monitor ${on ? 'floor__monitor--on' : ''}`} />
-      {on && [0, 1, 2].map((i) => <rect key={i} x={x - 22} y={131 + i * 8} width={[34, 44, 26][i]} height="3" rx="1.5" className="floor__codeLine" style={{ animationDelay: `${i * 0.25}s` }} />)}
-      <rect x={x - 6} y="158" width="12" height="6" className="floor__stand" />
-      <rect x={x - 24} y="164" width="48" height="8" rx="2" className="floor__keyboard" />
-      <circle cx={x + 50} cy="140" r="7" className="floor__mug" />
-      <circle cx={x} cy="208" r="17" className="floor__chairSeat" />
-      <text x={x} y="108" textAnchor="middle" className="floor__label">
+    <g
+      className={`walker2 ${moving ? 'walker2--moving' : ''} ${typing ? 'walker2--typing' : ''}`}
+      style={{ transform: `translate(${pos.x - 6}px, ${pos.y - 18 + (sitting ? 3 : 0)}px)`, transitionDuration: `${moving?.ms ?? 0}ms` }}
+    >
+      <ellipse cx="6" cy="18" rx="6" ry="2" fill="rgb(0 0 0 / 22%)" />
+      {moving ? (
+        <>
+          <g className="walker2__frameA">
+            <Sprite rows={legs(frame, WALK_A)} palette={palette} />
+          </g>
+          <g className="walker2__frameB">
+            <Sprite rows={legs(frame, WALK_B)} palette={palette} />
+          </g>
+        </>
+      ) : (
+        <g className="walker2__body">
+          <Sprite rows={frame} palette={palette} />
+        </g>
+      )}
+      <text x="6" y="-4" textAnchor="middle" className="walker2__name">
         {label}
+      </text>
+      {usage !== null && usage !== undefined && (
+        <g transform="translate(-3 -2)">
+          <rect width="18" height="2" fill="#1d1b26" />
+          <rect width={Math.max(1, Math.round((18 * Math.min(100, usage)) / 100))} height="2" fill={usage >= 95 ? '#e5484d' : usage >= 75 ? '#f5a524' : '#46c46d'} />
+        </g>
+      )}
+      {sign !== 'none' && arrived && <Bubble sign={sign} />}
+      {sign === 'none' && arrived && activity === 'thinking' && <Bubble sign="thinking" />}
+    </g>
+  );
+}
+
+function Bubble({ sign }: { sign: Person['sign'] | 'thinking' }) {
+  const glyph = { question: '?', done: '✓', stop: '!', note: '✎', thinking: '…', none: '' }[sign];
+  const color = { question: '#f5a524', done: '#46c46d', stop: '#e5484d', note: '#5b6cf0', thinking: '#8b8fa3', none: '#fff' }[sign];
+  return (
+    <g className="walker2__bubble" transform="translate(10 -20)">
+      <rect x="0" y="0" width="12" height="10" fill="#ffffff" stroke="#1d1b26" strokeWidth="1" />
+      <rect x="2" y="10" width="2" height="2" fill="#ffffff" />
+      <text x="6" y="8" textAnchor="middle" className="walker2__glyph" fill={color}>
+        {glyph}
       </text>
     </g>
   );
 }
 
-function Walker({ person }: { person: Person }) {
-  const { t } = useI18n();
-  const c = COLORS[person.id];
-  const pos = SPOTS[person.spot];
-  const last = useRef(person.spot);
-  const [walking, setWalking] = useState(false);
-  const [facingLeft, setFacingLeft] = useState(false);
-  useEffect(() => {
-    if (last.current === person.spot) return;
-    setFacingLeft(SPOTS[person.spot].x < SPOTS[last.current].x);
-    last.current = person.spot;
-    setWalking(true);
-    const timer = setTimeout(() => setWalking(false), 1800);
-    return () => clearTimeout(timer);
-  }, [person.spot]);
-  const name = person.id === 'synapse' ? 'Synapse' : t(`agent.${person.id}`);
-  const seated = ['claudeDesk', 'codexDesk', 'meetingLeft', 'meetingRight'].includes(person.spot) && !walking;
+/** Static room: floor, walls, windows, furniture. Desk fronts are drawn later, over seated legs. */
+function Room({ screenOn, benchOn, task, t }: { screenOn: (desk: Spot) => boolean; benchOn: boolean; task?: string; t: ReturnType<typeof useI18n>['t'] }) {
+  const floor = useMemo(() => {
+    const tiles: ReactElement[] = [];
+    for (let ty = 3; ty < 17; ty++)
+      for (let tx = 0; tx < 30; tx++) {
+        const plank = (tx + (ty % 2) * 2) % 4;
+        tiles.push(<rect key={`${tx}-${ty}`} x={tx * TILE} y={ty * TILE} width={TILE} height={TILE} fill={plank === 0 ? '#7a5638' : plank === 2 ? '#73502f' : '#7e5a3b'} />);
+        tiles.push(<rect key={`s${tx}-${ty}`} x={tx * TILE} y={ty * TILE + 15} width={TILE} height={1} fill="#5e4129" />);
+        if (plank === 0) tiles.push(<rect key={`v${tx}-${ty}`} x={tx * TILE} y={ty * TILE} width={1} height={TILE} fill="#5e4129" />);
+      }
+    return tiles;
+  }, []);
+  const desks: { left: number; spot: Spot; label: string }[] = [
+    { left: DESKS.you, spot: 'user', label: t('office.you') },
+    { left: DESKS.claude, spot: 'claudeDesk', label: 'Claude' },
+    { left: DESKS.codex, spot: 'codexDesk', label: 'Codex' },
+  ];
   return (
-    <div
-      className={`walker ${walking ? 'walker--walking' : ''} ${seated ? 'walker--seated' : ''} ${facingLeft ? 'walker--left' : ''} walker--${person.activity}`}
-      style={{ left: `${pos.x / 10}%`, top: `${(pos.y / 520) * 100}%`, ['--agent' as string]: c.main, ['--agent-soft' as string]: c.soft, ['--hair' as string]: c.hair }}
-      data-testid={`desk-${person.id}`}
-      data-spot={person.spot}
-      aria-label={`${name}: ${t(`office.${person.activity}` as MessageKey)}`}
-    >
-      {person.sign !== 'none' && <span className={`walker__sign walker__sign--${person.sign}`}>{{ question: '?', done: '✓', stop: '✋', note: '📝', none: '' }[person.sign]}</span>}
-      <span className="walker__tag">{name}</span>
-      <span className="walker__head">
-        <span className="walker__hair" />
-      </span>
-      <span className="walker__torso">
-        <span className="walker__arm walker__arm--l" />
-        <span className="walker__body" />
-        <span className="walker__arm walker__arm--r" />
-      </span>
-      <span className="walker__legs">
-        <span />
-        <span />
-      </span>
-      <span className="walker__shadow" />
-      <span className="sr-only">{t(`office.${person.activity}` as MessageKey)}</span>
-    </div>
+    <g>
+      {floor}
+      {/* wall */}
+      <rect x="0" y="0" width={W} height={3 * TILE} fill="#3b3a4f" />
+      <rect x="0" y={3 * TILE - 4} width={W} height="4" fill="#2a2939" />
+      <rect x="0" y={3 * TILE} width={W} height="2" fill="rgb(0 0 0 / 30%)" />
+      {[3, 9, 15].map((tx) => (
+        <g key={tx}>
+          <rect x={tx * TILE} y="8" width={4 * TILE} height="26" fill="#22212d" />
+          <rect x={tx * TILE + 2} y="10" width={4 * TILE - 4} height="22" fill="#28406b" />
+          <rect x={tx * TILE + 2} y="10" width={4 * TILE - 4} height="6" fill="#33528a" />
+          <rect x={tx * TILE + 10} y="14" width="1" height="1" fill="#f4efe6" />
+          <rect x={tx * TILE + 40} y="20" width="1" height="1" fill="#f4efe6" />
+          <rect x={tx * TILE + 2 * TILE - 1} y="10" width="2" height="22" fill="#22212d" />
+          <rect x={tx * TILE - 2} y="34" width={4 * TILE + 4} height="3" fill="#4a4860" />
+        </g>
+      ))}
+      {/* clock */}
+      <rect x={21 * TILE + 4} y="12" width="16" height="16" fill="#1d1b26" />
+      <rect x={21 * TILE + 5} y="13" width="14" height="14" fill="#e9e4da" />
+      <rect x={21 * TILE + 12} y="15" width="1" height="6" fill="#1d1b26" />
+      <rect x={21 * TILE + 12} y="20" width="4" height="1" fill="#1d1b26" />
+      {/* bookshelf (research corner) */}
+      <rect x={24 * TILE} y="4" width={5 * TILE} height={3 * TILE + 10} fill="#4b3322" />
+      {[0, 1, 2].map((row) => (
+        <g key={row}>
+          <rect x={24 * TILE + 3} y={8 + row * 18} width={5 * TILE - 6} height="14" fill="#2a1d13" />
+          {Array.from({ length: 14 }, (_, i) => (
+            <rect key={i} x={24 * TILE + 4 + i * 5.3} y={10 + row * 18 + (i % 3)} width="4" height={12 - (i % 3)} fill={['#d97757', '#5b6cf0', '#10a37f', '#e0b04f', '#c45b8a', '#6aa0d8'][(i + row) % 6]} />
+          ))}
+        </g>
+      ))}
+      {/* desks with monitors */}
+      {desks.map((d) => {
+        const x = d.left * TILE;
+        const on = screenOn(d.spot) || d.spot === 'user';
+        return (
+          <g key={d.spot}>
+            <rect x={x} y={5 * TILE} width={4 * TILE} height={2 * TILE} fill="#5b3f2a" />
+            <rect x={x} y={5 * TILE} width={4 * TILE} height="3" fill="#71503a" />
+            <rect x={x + 20} y={5 * TILE - 10} width="24" height="17" fill="#121119" />
+            <rect x={x + 22} y={5 * TILE - 8} width="20" height="13" fill={on ? '#0f1b2e' : '#252a38'} />
+            {on &&
+              [0, 1, 2, 3].map((i) => (
+                <rect key={i} className="pixel-office__code" style={{ animationDelay: `${i * 0.3}s` }} x={x + 24} y={5 * TILE - 6 + i * 3} width={[12, 16, 8, 14][i]} height="1" fill={['#7ee787', '#79c0ff', '#ffa657', '#d2a8ff'][i]} />
+              ))}
+            {on && <rect x={x + 18} y={5 * TILE - 12} width="28" height="21" fill="rgb(121 192 255 / 10%)" />}
+            <rect x={x + 30} y={5 * TILE + 7} width="4" height="4" fill="#121119" />
+            <rect x={x + 22} y={5 * TILE + 14} width="20" height="4" fill="#9c968c" />
+            <rect x={x + 50} y={5 * TILE + 8} width="6" height="6" fill="#e9e4da" />
+            <rect x={x + 6} y={5 * TILE + 10} width="10" height="12" fill="#d8d2c6" />
+            <rect x={x + 24} y={8 * TILE - 4} width="16" height="12" fill="#2b2f3d" />
+            <text x={x + 32} y={4 * TILE - 4} textAnchor="middle" className="pixel-office__label">
+              {d.label}
+            </text>
+          </g>
+        );
+      })}
+      {/* whiteboard with the active task */}
+      <rect x={5 * TILE} y={11 * TILE} width={4 * TILE} height={2 * TILE + 4} fill="#6d7180" />
+      <rect x={5 * TILE + 2} y={11 * TILE + 2} width={4 * TILE - 4} height={2 * TILE} fill="#eef0f4" />
+      <rect x={5 * TILE + 6} y={13 * TILE + 4} width="2" height="12" fill="#4a4e5a" />
+      <rect x={9 * TILE - 8} y={13 * TILE + 4} width="2" height="12" fill="#4a4e5a" />
+      {task && (
+        <foreignObject x={5 * TILE + 4} y={11 * TILE + 3} width={4 * TILE - 8} height={2 * TILE - 2}>
+          <div className="pixel-office__board">{task}</div>
+        </foreignObject>
+      )}
+      {/* meeting table */}
+      <rect x={11 * TILE + 4} y={12 * TILE + 4} width={4 * TILE} height={TILE + 8} fill="#4e3221" />
+      <rect x={11 * TILE + 4} y={12 * TILE + 4} width={4 * TILE} height="3" fill="#664330" />
+      <rect x={12 * TILE + 8} y={12 * TILE + 10} width="10" height="8" fill="#d8d2c6" />
+      {/* server racks (tests and checks) */}
+      {[0, 1].map((i) => (
+        <g key={i}>
+          <rect x={(26 + i * 2) * TILE - 4} y={8 * TILE} width="28" height={3 * TILE} fill="#16181f" />
+          {[0, 1, 2, 3, 4].map((r) => (
+            <g key={r}>
+              <rect x={(26 + i * 2) * TILE} y={8 * TILE + 4 + r * 9} width="20" height="6" fill="#262a35" />
+              <rect className={benchOn ? 'pixel-office__led' : ''} style={{ animationDelay: `${(r + i) * 0.17}s` }} x={(26 + i * 2) * TILE + 2} y={8 * TILE + 6 + r * 9} width="2" height="2" fill={benchOn ? '#46c46d' : '#3a3f4e'} />
+            </g>
+          ))}
+        </g>
+      ))}
+      {/* lounge: rug, sofa, coffee */}
+      <rect x={20 * TILE} y={13 * TILE + 8} width={10 * TILE - 8} height={3 * TILE} fill="#33396a" />
+      <rect x={20 * TILE + 4} y={13 * TILE + 12} width={10 * TILE - 16} height={3 * TILE - 8} fill="#3d447a" />
+      <rect x={21 * TILE} y={13 * TILE + 2} width={7 * TILE} height="12" fill="#6e3530" />
+      <rect x={21 * TILE} y={13 * TILE + 2} width={7 * TILE} height="3" fill="#86433c" />
+      <rect x={19 * TILE + 4} y={11 * TILE} width="16" height="26" fill="#23262f" />
+      <rect x={19 * TILE + 7} y={11 * TILE + 4} width="10" height="6" fill="#46c46d" />
+      <rect x={19 * TILE + 9} y={11 * TILE + 16} width="6" height="6" fill="#e9e4da" />
+      {/* plants */}
+      {[
+        [1, 15],
+        [17, 15],
+        [1, 4],
+        [29, 7],
+      ].map(([tx, ty]) => (
+        <g key={`${tx}-${ty}`}>
+          <rect x={tx! * TILE - 6} y={ty! * TILE} width="12" height="10" fill="#7d4a2a" />
+          <rect x={tx! * TILE - 8} y={ty! * TILE - 10} width="16" height="10" fill="#2f6e3b" />
+          <rect x={tx! * TILE - 4} y={ty! * TILE - 16} width="8" height="8" fill="#3f8a4d" />
+        </g>
+      ))}
+      {/* door */}
+      <rect x={TILE * 3} y={H - 4} width={TILE * 2} height="4" fill="#22212d" />
+    </g>
+  );
+}
+
+/** Desk edges drawn over seated people, so they sit behind their desks. */
+function DeskFronts() {
+  return (
+    <g>
+      {Object.values(DESKS).map((left) => (
+        <rect key={left} x={left * TILE} y={7 * TILE - 2} width={4 * TILE} height="2" fill="#3e2a1b" />
+      ))}
+    </g>
   );
 }

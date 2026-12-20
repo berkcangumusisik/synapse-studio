@@ -14,6 +14,7 @@ test('slash intents, answers, and consensus plans in the composer', async () => 
   await p.setViewportSize({ width: 1440, height: 900 });
   await p.getByRole('button', { name: /^Türkçe/ }).click();
   await p.getByRole('button', { name: 'Repo bağla' }).click();
+  await p.getByRole('button', { name: 'Yerel klasör seç…' }).click();
   const box = p.getByRole('textbox', { name: 'Mesaj' });
   await box.fill('/keş');
   await p.getByRole('option').getByRole('button', { name: /Keşfet/ }).click();

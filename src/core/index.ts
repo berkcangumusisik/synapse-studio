@@ -12,6 +12,7 @@ import { audit } from './l10n-audit';
 import { buildProjectMap } from './project-map';
 import type { ExportItem, ExportSection } from '@shared/export';
 import { ProjectIndex } from './project-index';
+import { listDir, readText } from './files';
 import { MemoryStore } from './memory';
 
 const dbPath = process.env.SYNAPSE_DB_PATH;
@@ -49,6 +50,12 @@ const engine = new TaskEngine(store, agents, git, emit, locale, {}, {
 });
 engine.recoverAfterRestart();
 const devServers = new DevServers(() => agents.env(), (status) => emit('servers', status));
+function repoOrThrow(id: string) {
+  const repo = store.getRepository(id);
+  if (!repo) throw new Error('unknown_repository');
+  return repo;
+}
+
 const prototypes = new Prototypes(store.db, join(dirname(dbPath), 'prototypes'), agents, (id) => store.getRepository(id), (topic, payload) => emit(topic, payload), locale);
 const ready = agents.refresh().catch(() => agents.list());
 for (const repo of store.listRepositories()) void projectIndex.update(repo).catch(() => undefined);
@@ -74,6 +81,8 @@ const handlers: Handlers = {
     return repo;
   },
   'repos.update': ({ id, ...patch }) => store.updateRepository(id, patch) ?? null,
+  'files.list': async ({ repoId, path }) => listDir(repoOrThrow(repoId).path, path),
+  'files.read': async ({ repoId, path }) => readText(repoOrThrow(repoId).path, path),
   'repos.remove': ({ id }) => {
     store.removeRepository(id);
     projectIndex.remove(id);

@@ -30,6 +30,12 @@ const api: SynapseApi = {
   pickRepository() {
     return ipcRenderer.invoke('app:pickRepository') as Promise<Repository | null>;
   },
+  github: {
+    status: () => ipcRenderer.invoke('github:status'),
+    repos: () => ipcRenderer.invoke('github:repos'),
+    chooseParent: () => ipcRenderer.invoke('github:chooseParent'),
+    clone: (fullName) => ipcRenderer.invoke('github:clone', fullName),
+  },
   exportMemory() {
     return ipcRenderer.invoke('app:exportMemory') as Promise<string | null>;
   },
@@ -67,6 +73,7 @@ const api: SynapseApi = {
     frame: (device) => ipcRenderer.invoke('devices:frame', device),
     input: (device, input) => ipcRenderer.invoke('devices:input', device, input),
     locale: (device, locale) => ipcRenderer.invoke('devices:locale', device, locale),
+    openUrl: (id, url) => ipcRenderer.invoke('devices:openUrl', id, url),
   },
   visual: {
     baseline: (id, key) => ipcRenderer.invoke('visual:baseline', id, key),

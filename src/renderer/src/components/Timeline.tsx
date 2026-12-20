@@ -78,9 +78,7 @@ export function Timeline({ task, events, studio }: { task: Task; events: TaskEve
           <li key={item.key} className={`event event--${'tools' in item ? 'tools' : 'usage' in item ? 'usage' : item.data.kind}`}>
             {'tools' in item ? (
               <ToolGroup tools={item.tools} repos={studio.repos} />
-            ) : 'usage' in item ? (
-              <UsageLine usage={item.usage} />
-            ) : (
+            ) : 'usage' in item ? null : (
               <EventView data={item.data} task={task} repos={studio.repos} />
             )}
           </li>
