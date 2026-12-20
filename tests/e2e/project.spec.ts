@@ -58,7 +58,7 @@ test('index, search, memory and workstreams', async () => {
   await expect(packet).toContainText('Bileşen adları PascalCase olsun.');
   await expect(packet).toContainText('src/EventList.tsx');
   await page.getByRole('button', { name: 'Gönder ve planla' }).click();
-  await expect(page.getByRole('region', { name: 'Paralel iş kolları' })).toContainText('Arayüz');
+  await expect(page.getByRole('region', { name: 'Paralel çalışma' })).toContainText('Arayüz');
   await page.screenshot({ path: join(SHOTS, '08-workstreams-tr.png') });
   // What was sent is exactly what the packet showed, including the memory.
   const turn = fakes.calls().find((c) => c.agent === 'claude' && c.kind === 'turn')!;

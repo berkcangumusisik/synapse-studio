@@ -46,7 +46,7 @@ describe('document HTML', () => {
     expect(html).not.toContain('/private/var');
     expect(html).not.toMatch(/<iframe/);
     expect(html).toContain("default-src 'none'");
-    expect(html).toMatch(/Made with Synapse Studio/);
+    expect(html).toMatch(/Created with Synapse Studio/);
   });
 
   it('embeds the interactive demo only for HTML exports, and applies redactions', () => {
