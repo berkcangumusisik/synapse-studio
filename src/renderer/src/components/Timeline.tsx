@@ -44,10 +44,25 @@ export function shortPaths(text: string, repos: Pick<Repository, 'path' | 'name'
 export function Timeline({ task, events, studio }: { task: Task; events: TaskEvent[]; studio: Studio }) {
   const { t } = useI18n();
   const end = useRef<HTMLDivElement>(null);
+  const shownTask = useRef<string | null>(null);
+  const atBottom = useRef(true);
   useEffect(() => {
-    // Braces matter: scrollIntoView returns a Promise in current Chromium, which React must not treat as cleanup.
-    void end.current?.scrollIntoView({ block: 'end' });
-  }, [events.length, task.state]);
+    const scroller = end.current?.closest('.chat__scroll');
+    if (!scroller) return;
+    const onScroll = () => {
+      atBottom.current = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 48;
+    };
+    scroller.addEventListener('scroll', onScroll, { passive: true });
+    return () => scroller.removeEventListener('scroll', onScroll);
+  }, []);
+  useEffect(() => {
+    // Follow new events only when the reader was already at the bottom or just opened this task.
+    if (atBottom.current || shownTask.current !== task.id) {
+      // Braces matter: scrollIntoView returns a Promise in current Chromium, which React must not treat as cleanup.
+      void end.current?.scrollIntoView({ block: 'end' });
+    }
+    shownTask.current = task.id;
+  }, [events.length, task.state, task.id]);
 
   return (
     <div className="timeline" aria-live="polite" aria-relevant="additions">
@@ -55,10 +70,7 @@ export function Timeline({ task, events, studio }: { task: Task; events: TaskEve
         <h2 className="timeline__title">{task.title}</h2>
         <StateBadge state={task.state} />
         {task.branch && (
-          <code className="branch-chip">
-            <Icon name="branch" size={12} />
-            {task.branch}
-          </code>
+          <span className="sr-only">{task.branch}</span>
         )}
       </header>
       <ol className="timeline__list">
@@ -74,7 +86,6 @@ export function Timeline({ task, events, studio }: { task: Task; events: TaskEve
           </li>
         ))}
       </ol>
-      <TaskActions task={task} studio={studio} />
       {studio.error && (
         <p className="callout callout--error" role="alert">
           {t('error.title')}: {studio.error}
@@ -91,11 +102,11 @@ function EventView({ data, task, repos }: { data: TaskEventData; task: Task; rep
     case 'user_message':
       return (
         <div className="bubble bubble--user">
-          <div className="bubble__body">
-            <span className="bubble__who">{t('event.you')}</span>
-            <p className="prose">{data.text}</p>
-          </div>
-          <Avatar who="user" />
+          <span className="bubble__who">
+            <span className="bubble__prompt" aria-hidden="true">›</span>
+            {t('event.you')}
+          </span>
+          <p className="prose">{data.text}</p>
         </div>
       );
     case 'context_packet':
@@ -170,11 +181,11 @@ function EventView({ data, task, repos }: { data: TaskEventData; task: Task; rep
     case 'agent_text':
       return (
         <div className={`bubble bubble--${data.agent}`}>
-          <Avatar who={data.agent} />
-          <div className="bubble__body">
-            <span className="bubble__who">{t(`agent.${data.agent}`)}</span>
-            <p className="prose">{shortPaths(data.text, repos)}</p>
-          </div>
+          <span className="bubble__who">
+            <Avatar who={data.agent} size={18} />
+            {t(`agent.${data.agent}`)}
+          </span>
+          <p className="prose">{shortPaths(data.text, repos)}</p>
         </div>
       );
     case 'tool':
@@ -339,9 +350,15 @@ function ToolRow({ tool, repos }: { tool: ToolData; repos: Repository[] }) {
   const text = shortPaths(tool.summary, repos);
   return (
     <p className={`tool tool--${tool.decision}`}>
-      {tool.stream && <span className="badge badge--neutral">{tool.stream}</span>}
+      <span className="tool__dot" aria-hidden="true">⏺</span>
+      {tool.stream && <span className="tool__stream">{tool.stream}</span>}
       <code title={text}>{text}</code>
-      {tool.decision === 'deny' && <span className="badge badge--error">{t('tool.denied')}</span>}
+      {tool.decision === 'deny' && (
+        <span className="tool__denied">
+          <span aria-hidden="true">⎿ </span>
+          {t('tool.denied')}
+        </span>
+      )}
     </p>
   );
 }
@@ -353,9 +370,10 @@ function ToolGroup({ tools, repos }: { tools: ToolData[]; repos: Repository[] })
   return (
     <details className="tools">
       <summary className="tools__summary">
-        <Icon name="tool" size={13} />
+        <Icon name="chevron" size={12} className="tools__chevron" />
+        <span className={`tool__dot ${denied ? 'tool__dot--deny' : ''}`} aria-hidden="true">⏺</span>
         <span>{t('tools.count', { count: tools.length })}</span>
-        {denied > 0 && <span className="badge badge--error">{t('tools.denied', { count: denied })}</span>}
+        {denied > 0 && <span className="tool__denied">· {t('tools.denied', { count: denied })}</span>}
         <code className="tools__last">{shortPaths(tools[tools.length - 1]!.summary, repos)}</code>
       </summary>
       <div className="tools__list">
@@ -394,7 +412,7 @@ function ChoosePlan({ task, agent }: { task: Task; agent: string }) {
   );
 }
 
-function TaskActions({ task, studio }: { task: Task; studio: Studio }) {
+export function TaskActions({ task, studio }: { task: Task; studio: Studio }) {
   const { t } = useI18n();
   const act = (action: Parameters<Studio['act']>[0]) => () => void studio.act(action, task.id);
   const working = ACTIVE_STATES.includes(task.state);

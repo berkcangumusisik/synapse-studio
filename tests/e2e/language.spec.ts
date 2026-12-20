@@ -77,8 +77,11 @@ test('acceptance: switching language keeps draft, reply language and a real pend
   const { app, page } = await launch();
   await page.getByRole('button', { name: /^Türkçe/ }).click();
   await createPlannedTask(page, 'Etkinlik listesine filtre ekle');
+  // Pending approvals live on the side panel's Agents tab; the chat tab holds the composer.
   const pending = () => page.getByRole('complementary').getByRole('button', { name: /Etkinlik listesine filtre ekle/ });
+  await page.getByRole('tab', { name: 'Ajanlar' }).click();
   await expect(pending()).toContainText('Onay bekliyor');
+  await page.getByRole('tab', { name: 'Sohbet' }).click();
 
   await page.getByRole('combobox', { name: 'Yanıt dili' }).selectOption('tr');
   const draft = 'Taslak: İstanbul etkinliklerini ılık bir sırayla göster';
@@ -89,11 +92,13 @@ test('acceptance: switching language keeps draft, reply language and a real pend
   await page.getByRole('radiogroup', { name: 'Arayüz dili' }).getByRole('radio', { name: 'English' }).click();
 
   await expect(page.locator('html')).toHaveAttribute('lang', 'en');
-  await expect(page.getByRole('heading', { name: 'Pending approvals' })).toBeVisible();
   await expect(page.getByRole('textbox', { name: 'Message' })).toHaveValue(draft);
   await expect(page.getByRole('combobox', { name: 'Reply language' })).toHaveValue('tr');
-  await expect(pending()).toContainText('Awaiting approval');
   await expect(page.getByRole('button', { name: 'Approve implementation' })).toBeVisible();
+  await page.getByRole('tab', { name: 'Agents' }).click();
+  await expect(page.getByRole('heading', { name: 'Pending approvals' })).toBeVisible();
+  await expect(pending()).toContainText('Awaiting approval');
+  await page.getByRole('tab', { name: 'Chat' }).click();
   await expect(page.getByRole('status').filter({ hasText: 'Interface language changed to English.' })).toBeVisible();
   expect(await menuLabels(app)).toContain('View');
   // The switch itself triggers nothing but the preference write: no plan approval, no model call.
@@ -105,6 +110,7 @@ test('acceptance: switching language keeps draft, reply language and a real pend
   const second = await launch();
   await expect(second.page.locator('html')).toHaveAttribute('lang', 'en');
   await expect(second.page.getByRole('combobox', { name: 'Reply language' })).toHaveValue('tr');
+  await second.page.getByRole('tab', { name: 'Agents' }).click();
   await expect(second.page.getByRole('complementary').getByRole('button', { name: /Etkinlik listesine filtre ekle/ })).toContainText('Awaiting approval');
   await second.app.close();
 });

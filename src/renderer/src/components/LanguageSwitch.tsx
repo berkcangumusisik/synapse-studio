@@ -5,7 +5,7 @@ import { LOCALE_NAMES } from '@shared/i18n';
 import { useI18n } from '../i18n';
 
 /** Segmented radio group for the interface language. Arrow keys move and select, as in a native radio group. */
-export function LanguageSwitch({ onChange, id }: { onChange: (locale: Locale) => void; id?: string }) {
+export function LanguageSwitch({ onChange, id, compact }: { onChange: (locale: Locale) => void; id?: string; compact?: boolean }) {
   const { locale, t } = useI18n();
   const refs = useRef<(HTMLButtonElement | null)[]>([]);
 
@@ -34,8 +34,10 @@ export function LanguageSwitch({ onChange, id }: { onChange: (locale: Locale) =>
           tabIndex={option === locale ? 0 : -1}
           className="segmented__option"
           onClick={() => onChange(option)}
+          aria-label={compact ? LOCALE_NAMES[option] : undefined}
+          title={compact ? LOCALE_NAMES[option] : undefined}
         >
-          {LOCALE_NAMES[option]}
+          {compact ? option.toUpperCase() : LOCALE_NAMES[option]}
         </button>
       ))}
     </div>

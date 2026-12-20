@@ -6,6 +6,7 @@ import { useI18n } from '../i18n';
 import type { Studio } from '../studio';
 import { DEFAULT_MODE, type TaskMode } from '@shared/modes';
 import { ModeOptions, SlashMenu } from './ModePicker';
+import { Icon } from './Icon';
 
 interface Props {
   ref?: Ref<HTMLTextAreaElement>;
@@ -101,8 +102,9 @@ export function Composer({ ref, draft, onDraftChange, prefs, onPrefsChange, stud
       />
       <div className="composer__bar">
         {kind === 'create' && <ModeOptions mode={mode} onChange={setMode} />}
-        <label className="composer__field">
-          <span>{t('response.label')}</span>
+        <label className="composer__field" title={t('response.label')}>
+          <span className="sr-only">{t('response.label')}</span>
+          <Icon name="globe" size={13} />
           <select
             value={prefs.responseLanguage}
             aria-describedby="response-hint"

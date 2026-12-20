@@ -547,5 +547,20 @@
   "welcome.title": "Ne yapalım?",
   "welcome.slash": "mod seç",
   "welcome.palette": "komutlar",
-  "welcome.send": "gönder"
+  "welcome.send": "gönder",
+  "activity.label": "Etkinlik çubuğu",
+  "activity.explorer": "Gezgin",
+  "activity.agents": "Ajanlar ve onaylar",
+  "status.label": "Durum çubuğu",
+  "status.pending": "{count} onay",
+  "status.signedOut": "Giriş yok",
+  "nav.explorer": "Gezgin",
+  "welcome.chat": "sohbet",
+  "menu.focusChat": "Sohbete git",
+  "settings.darkTheme": "Koyu palet",
+  "settings.darkTheme.modern": "Modern (VS Code)",
+  "settings.darkTheme.classic": "Klasik (Dark+)",
+  "settings.darkTheme.warm": "Sıcak (Claude)",
+  "settings.darkTheme.midnight": "Gece mavisi",
+  "settings.darkTheme.cursor": "Cursor tarzı"
 }

@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { Icon } from './Icon';
 import type { MessageKey } from '@shared/i18n';
 import { foldForSearch } from '@shared/i18n';
 import { INTENTS, PRESETS, ROLES, STRATEGIES, type Intent, type TaskMode } from '@shared/modes';
@@ -27,12 +28,34 @@ export function SlashMenu({ query, onPick }: { query: string; onPick: (intent: I
 export function ModeOptions({ mode, onChange }: { mode: TaskMode; onChange: (mode: TaskMode) => void }) {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
+  const root = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    // A menu: closes on Escape or a click outside it.
+    const onDown = (e: MouseEvent) => {
+      if (!root.current?.contains(e.target as Node)) setOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpen(false);
+    };
+    document.addEventListener('mousedown', onDown);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onDown);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [open]);
   return (
-    <div className="mode">
-      <button type="button" className="chip chip--intent" onClick={() => setOpen((o) => !o)} aria-expanded={open}>
-        /{mode.intent} · {t(`preset.${mode.preset}` as MessageKey)}
-        {mode.strategy !== 'cross' ? ` · ${t(`strategy.${mode.strategy}` as MessageKey).split(' (')[0]}` : ''}
-        {mode.roles.length ? ` · ${mode.roles.length} ${t('mode.roles').toLocaleLowerCase()}` : ''}
+    <div className="mode" ref={root}>
+      <button type="button" className="mode__trigger" onClick={() => setOpen((o) => !o)} aria-expanded={open} aria-haspopup="true">
+        <span className="sr-only">/{mode.intent}</span>
+        <span className="mode__intent">{t(`intent.${mode.intent}` as MessageKey)}</span>
+        <span className="mode__meta">
+          {t(`preset.${mode.preset}` as MessageKey)}
+          {mode.strategy !== 'cross' ? ` · ${t(`strategy.${mode.strategy}` as MessageKey).split(' (')[0]}` : ''}
+          {mode.roles.length ? ` · +${mode.roles.length}` : ''}
+        </span>
+        <Icon name="chevronDown" size={12} />
       </button>
       {open && (
         <div className="mode__panel" role="group" aria-label={t('mode.options')}>

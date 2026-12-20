@@ -154,9 +154,16 @@ test('offline HTML demo, PNG with crop and redaction, and document preview', asy
   await p.getByRole('tab', { name: 'Belgeler' }).click();
   await p.getByRole('button', { name: 'Belge aç…' }).click();
   await expect(p.getByRole('button', { name: /rehber\.md/ })).toBeVisible();
-  const docId = await app.evaluate(() => (globalThis as unknown as { __synapsePreviews: { ids(): string[] } }).__synapsePreviews.ids().find((id) => id.startsWith('doc-')));
+  // The preview opens asynchronously, so wait for its id and text together.
   await expect
-    .poll(() => app.evaluate(async (_e, id) => (globalThis as unknown as { __synapsePreviews: { webContents(id: string): Electron.WebContents } }).__synapsePreviews.webContents(id).executeJavaScript('document.body.innerText'), docId!))
+    .poll(() =>
+      app.evaluate(async () => {
+        const previews = (globalThis as unknown as { __synapsePreviews: { ids(): string[]; webContents(id: string): Electron.WebContents | undefined } }).__synapsePreviews;
+        const id = previews.ids().find((x) => x.startsWith('doc-'));
+        const wc = id ? previews.webContents(id) : undefined;
+        return wc ? wc.executeJavaScript('document.body.innerText') : '';
+      }),
+    )
     .toContain('İĞÜŞÖÇ');
   await p.getByRole('button', { name: 'Tam ekran sunum' }).click();
   await expect(p.locator('body')).toHaveClass(/presenting/);

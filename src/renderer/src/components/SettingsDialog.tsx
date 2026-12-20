@@ -1,5 +1,6 @@
-import type { Locale, MotionPreference, Preferences, ResponseLanguage, ThemePreference } from '@shared/types';
-import { LOCALE_NAMES } from '@shared/i18n';
+import type { DarkTheme, Locale, MotionPreference, Preferences, ResponseLanguage, ThemePreference } from '@shared/types';
+import { DARK_THEMES } from '@shared/types';
+import { LOCALE_NAMES, type MessageKey } from '@shared/i18n';
 import { useI18n } from '../i18n';
 import { Dialog } from './Dialog';
 import { LanguageSwitch } from './LanguageSwitch';
@@ -53,6 +54,16 @@ export function SettingsDialog({ open, onClose, prefs, onLocaleChange, onPrefsCh
             <option value="system">{t('settings.theme.system')}</option>
             <option value="light">{t('settings.theme.light')}</option>
             <option value="dark">{t('settings.theme.dark')}</option>
+          </select>
+        </label>
+        <label className="settings__row">
+          <span>{t('settings.darkTheme')}</span>
+          <select value={prefs.darkTheme} onChange={(e) => void onPrefsChange({ darkTheme: e.target.value as DarkTheme })}>
+            {DARK_THEMES.map((d) => (
+              <option key={d} value={d}>
+                {t(`settings.darkTheme.${d}` as MessageKey)}
+              </option>
+            ))}
           </select>
         </label>
         <label className="settings__row">

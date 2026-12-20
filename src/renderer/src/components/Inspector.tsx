@@ -5,7 +5,7 @@ import { formatNumber } from '@shared/i18n';
 import { useI18n } from '../i18n';
 import type { Studio } from '../studio';
 import { StateBadge } from './StateBadge';
-import { Avatar } from './Icon';
+import { Avatar, Icon } from './Icon';
 
 export function reasonText(t: ReturnType<typeof useI18n>['t'], reason: string): string {
   const key = `reason.${reason}` as MessageKey;
@@ -18,12 +18,19 @@ export function Inspector({ studio }: { studio: Studio }) {
   const pending = studio.tasks.filter((task) => task.state === 'awaiting_approval' || task.state === 'needs_decision');
   const agents = studio.agents?.agents ?? [];
   return (
-    <aside className="panel" aria-label={t('inspector.label')}>
+    <div className="panel">
       <section className="panel__section" aria-labelledby="insp-agents">
         <h2 id="insp-agents" className="panel__heading">
           {t('inspector.agents')}
-          <button type="button" className="button button--ghost button--small panel__action" onClick={() => void studio.refreshAgents()} disabled={studio.checkingAgents}>
-            {studio.checkingAgents ? t('agent.checking') : t('agent.refresh')}
+          <button
+            type="button"
+            className={`icon-button icon-button--tiny ${studio.checkingAgents ? 'icon-button--spin' : ''}`}
+            onClick={() => void studio.refreshAgents()}
+            disabled={studio.checkingAgents}
+            aria-label={studio.checkingAgents ? t('agent.checking') : t('agent.refresh')}
+            title={t('agent.refresh')}
+          >
+            <Icon name="refresh" size={14} />
           </button>
         </h2>
         {agents.length === 0 && <p className="empty">{studio.agents ? t('inspector.agents.empty') : t('agent.checking')}</p>}
@@ -61,7 +68,7 @@ export function Inspector({ studio }: { studio: Studio }) {
           </ul>
         )}
       </section>
-    </aside>
+    </div>
   );
 }
 
@@ -70,11 +77,9 @@ function AgentCard({ agent }: { agent: AgentStatus }) {
   return (
     <div className="agent" data-testid={`agent-${agent.id}`} title={agent.selected ? `${agent.selected.version ?? ''}\n${agent.selected.realPath}` : undefined}>
       <div className="agent__row">
-        <Avatar who={agent.id} />
-        <span className="agent__name">
-          <span className="list__title">{t(`agent.${agent.id}`)}</span>
-          {agent.selected?.version && <span className="hint agent__path">{agent.selected.version.match(/\d+\.\d+[\w.-]*/)?.[0] ?? agent.selected.version}</span>}
-        </span>
+        <Avatar who={agent.id} size={18} />
+        <span className="list__title agent__name">{t(`agent.${agent.id}`)}</span>
+        {agent.selected?.version && <span className="agent__path">{agent.selected.version.match(/\d+\.\d+[\w.-]*/)?.[0] ?? agent.selected.version}</span>}
         <span className={`status-dot status-dot--${agent.billing.ok ? 'ok' : 'error'}`} aria-hidden="true" />
       </div>
       <span className={`badge badge--${agent.billing.ok ? 'ok' : 'error'} agent__billing`}>{agent.billing.ok ? t('agent.billingOk', { source: agent.billing.source ?? '' }) : reasonText(t, agent.billing.reason ?? 'unknown')}</span>
@@ -87,7 +92,7 @@ function LimitsCard({ agent, limits }: { agent: AgentId; limits: ProviderLimits 
   return (
     <div className="limits" data-testid={`limits-${agent}`}>
       <span className="limits__title">
-        <Avatar who={agent} />
+        <Avatar who={agent} size={18} />
         <span className="list__title">{t(`agent.${agent}`)}</span>
       </span>
       {!limits || limits.windows.length === 0 ? (

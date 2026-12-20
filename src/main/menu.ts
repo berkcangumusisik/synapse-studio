@@ -69,6 +69,7 @@ export function buildMenu(ctx: MenuContext): Menu {
         { label: t('menu.toggleNavigator'), accelerator: 'CmdOrCtrl+B', click: send('toggle-navigator') },
         { label: t('menu.toggleInspector'), accelerator: 'CmdOrCtrl+Alt+B', click: send('toggle-inspector') },
         { label: t('menu.toggleTerminal'), accelerator: 'CmdOrCtrl+J', click: send('toggle-terminal') },
+        { label: t('menu.focusChat'), accelerator: 'CmdOrCtrl+L', click: send('focus-composer') },
         { type: 'separator' },
         {
           label: t('menu.language'),

@@ -2,3 +2,13 @@ Synapse Studio
 Copyright 2026 Berkcan Gümüşışık
 
 This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+Third-party material bundled in the user interface:
+
+- Codicons (https://github.com/microsoft/vscode-codicons), © Microsoft Corporation,
+  licensed under Creative Commons Attribution 4.0 International (CC BY 4.0).
+  Icon path data is inlined in src/renderer/src/components/codicons.ts.
+- Claude and OpenAI marks from @lobehub/icons-static-svg (MIT, © LobeHub), and the
+  GitHub mark from simple-icons (CC0). These marks are trademarks of Anthropic,
+  OpenAI and GitHub respectively. They are used only to identify the tools Synapse
+  Studio works with and do not imply endorsement.

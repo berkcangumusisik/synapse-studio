@@ -3,7 +3,7 @@
 import { DatabaseSync } from 'node:sqlite';
 import { randomUUID } from 'node:crypto';
 import type { Preferences } from '@shared/types';
-import { DEFAULT_PREFERENCES, LOCALES } from '@shared/types';
+import { DARK_THEMES, DEFAULT_PREFERENCES, LOCALES } from '@shared/types';
 import type { Repository, Task, TaskEvent, TaskEventData, TaskState } from '@shared/tasks';
 import type { AgentId, ProviderLimits } from '@shared/agents';
 import { DEFAULT_MODE, type TaskMode } from '@shared/modes';
@@ -322,6 +322,7 @@ export function sanitizePreferences(input: Record<string, unknown>): Preferences
     locale: pick(input.locale, [...LOCALES, null], DEFAULT_PREFERENCES.locale),
     responseLanguage: pick(input.responseLanguage, ['follow', ...LOCALES] as const, DEFAULT_PREFERENCES.responseLanguage),
     theme: pick(input.theme, ['system', 'light', 'dark'] as const, DEFAULT_PREFERENCES.theme),
+    darkTheme: pick(input.darkTheme, DARK_THEMES, DEFAULT_PREFERENCES.darkTheme),
     motion: pick(input.motion, ['system', 'reduce'] as const, DEFAULT_PREFERENCES.motion),
   };
 }

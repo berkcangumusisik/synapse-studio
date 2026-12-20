@@ -10,6 +10,7 @@ export function useAppearance(prefs: Preferences | null): void {
     const apply = () => {
       const theme = prefs?.theme ?? 'system';
       root.dataset.theme = theme === 'system' ? (dark.matches ? 'dark' : 'light') : theme;
+      root.dataset.variant = prefs?.darkTheme ?? 'modern';
       root.dataset.motion = prefs?.motion === 'reduce' || reduce.matches ? 'reduce' : 'full';
     };
     apply();
@@ -19,5 +20,5 @@ export function useAppearance(prefs: Preferences | null): void {
       dark.removeEventListener('change', apply);
       reduce.removeEventListener('change', apply);
     };
-  }, [prefs?.theme, prefs?.motion]);
+  }, [prefs?.theme, prefs?.darkTheme, prefs?.motion]);
 }

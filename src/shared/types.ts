@@ -7,12 +7,16 @@ export type Locale = (typeof LOCALES)[number];
 export type ResponseLanguage = 'follow' | Locale;
 export type ThemePreference = 'system' | 'light' | 'dark';
 export type MotionPreference = 'system' | 'reduce';
+export const DARK_THEMES = ['modern', 'cursor', 'classic', 'warm', 'midnight'] as const;
+export type DarkTheme = (typeof DARK_THEMES)[number];
 
 export interface Preferences {
   /** null until the first-launch language choice has been made. */
   locale: Locale | null;
   responseLanguage: ResponseLanguage;
   theme: ThemePreference;
+  /** Which dark palette to use when the theme is dark. */
+  darkTheme: DarkTheme;
   motion: MotionPreference;
 }
 
@@ -20,6 +24,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   locale: null,
   responseLanguage: 'follow',
   theme: 'system',
+  darkTheme: 'modern',
   motion: 'system',
 };
 

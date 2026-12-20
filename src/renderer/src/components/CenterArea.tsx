@@ -1,10 +1,7 @@
-import { useRef, useState, type KeyboardEvent, type RefObject } from 'react';
-import type { Preferences } from '@shared/types';
+import { useRef, type KeyboardEvent } from 'react';
 import type { MessageKey } from '@shared/i18n';
 import { useI18n } from '../i18n';
 import type { Studio } from '../studio';
-import { Composer } from './Composer';
-import { Timeline } from './Timeline';
 import { DiffView } from './DiffView';
 import { ProjectView } from './ProjectView';
 import { PreviewView } from './PreviewView';
@@ -12,31 +9,30 @@ import { PrototypesView } from './PrototypesView';
 import { ExportView } from './ExportView';
 import { DocumentsView } from './DocumentsView';
 import { OfficeView } from './OfficeView';
-import { Logo } from './Icon';
+import { Logo, Icon, type IconName } from './Icon';
 
 const TABS = [
-  { id: 'conversation', label: 'center.tab.conversation' },
-  { id: 'diff', label: 'center.tab.diff' },
-  { id: 'project', label: 'center.tab.project' },
-  { id: 'preview', label: 'center.tab.preview' },
-  { id: 'prototypes', label: 'center.tab.prototypes' },
-  { id: 'export', label: 'center.tab.export' },
-  { id: 'documents', label: 'center.tab.documents' },
-  { id: 'office', label: 'center.tab.office' },
-] as const satisfies readonly { id: string; label: MessageKey }[];
+  { id: 'diff', label: 'center.tab.diff', icon: 'diff' },
+  { id: 'project', label: 'center.tab.project', icon: 'search' },
+  { id: 'preview', label: 'center.tab.preview', icon: 'panelRight' },
+  { id: 'prototypes', label: 'center.tab.prototypes', icon: 'sparkle' },
+  { id: 'export', label: 'center.tab.export', icon: 'export' },
+  { id: 'documents', label: 'center.tab.documents', icon: 'explorer' },
+  { id: 'office', label: 'center.tab.office', icon: 'agents' },
+] as const satisfies readonly { id: string; label: MessageKey; icon: IconName }[];
+
+export type CenterTab = (typeof TABS)[number]['id'];
 
 interface Props {
-  draft: string;
+  tab: CenterTab;
+  onTab: (tab: CenterTab) => void;
   onDraftChange: (draft: string) => void;
-  composerRef: RefObject<HTMLTextAreaElement | null>;
-  prefs: Preferences;
-  onPrefsChange: (patch: Partial<Preferences>) => Promise<Preferences>;
+  onUseForTask: () => void;
   studio: Studio;
 }
 
-export function CenterArea({ draft, onDraftChange, composerRef, prefs, onPrefsChange, studio }: Props) {
+export function CenterArea({ tab: active, onTab: setActive, onDraftChange, onUseForTask, studio }: Props) {
   const { t } = useI18n();
-  const [active, setActive] = useState<(typeof TABS)[number]['id']>('conversation');
   const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
 
   const onKeyDown = (event: KeyboardEvent) => {
@@ -67,38 +63,39 @@ export function CenterArea({ draft, onDraftChange, composerRef, prefs, onPrefsCh
             className="tabs__tab"
             onClick={() => setActive(tab.id)}
           >
+            <Icon name={tab.icon} size={14} />
             {t(tab.label)}
           </button>
         ))}
       </div>
       <div role="tabpanel" id={`tabpanel-${active}`} aria-labelledby={`tab-${active}`} className="center__content">
-        {active === 'conversation' &&
+        {active === 'diff' &&
           (studio.selectedTask ? (
-            <Timeline task={studio.selectedTask} events={studio.events} studio={studio} />
+            <DiffView task={studio.selectedTask} />
           ) : (
             <div className="welcome">
-              <Logo size={48} />
-              <h2 className="welcome__title">{t('welcome.title')}</h2>
-              <p className="welcome__lead">{studio.repos.length === 0 ? t('center.noRepos') : t('center.conversation.empty')}</p>
+              <Logo size={56} />
+              <h2 className="welcome__title">{t('app.name')}</h2>
               <ul className="welcome__tips">
                 <li>
-                  <kbd>/</kbd> {t('welcome.slash')}
+                  <span>{t('welcome.palette')}</span>
+                  <kbd>⌘K</kbd>
                 </li>
                 <li>
-                  <kbd>⌘K</kbd> {t('welcome.palette')}
+                  <span>{t('welcome.chat')}</span>
+                  <kbd>⌘L</kbd>
                 </li>
                 <li>
-                  <kbd>⌘↩</kbd> {t('welcome.send')}
+                  <span>{t('welcome.slash')}</span>
+                  <kbd>/</kbd>
+                </li>
+                <li>
+                  <span>{t('welcome.send')}</span>
+                  <kbd>⌘↩</kbd>
                 </li>
               </ul>
-              {studio.error && (
-                <p className="callout callout--error" role="alert">
-                  {t('error.title')}: {studio.error}
-                </p>
-              )}
             </div>
           ))}
-        {active === 'diff' && <DiffView task={studio.selectedTask} />}
         {active === 'project' && <ProjectView studio={studio} />}
         {active === 'preview' && <PreviewView studio={studio} />}
         {active === 'export' && <ExportView studio={studio} />}
@@ -109,13 +106,11 @@ export function CenterArea({ draft, onDraftChange, composerRef, prefs, onPrefsCh
             studio={studio}
             onUseForTask={(text) => {
               onDraftChange(text);
-              setActive('conversation');
+              onUseForTask();
             }}
           />
         )}
       </div>
-      {/* The composer stays mounted on every tab so its draft is never lost. */}
-      <Composer ref={composerRef} draft={draft} onDraftChange={onDraftChange} prefs={prefs} onPrefsChange={onPrefsChange} studio={studio} />
     </section>
   );
 }

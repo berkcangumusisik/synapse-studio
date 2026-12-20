@@ -1,15 +1,19 @@
 import { useCallback, useImperativeHandle, useRef, useState, type Ref } from 'react';
 import { Group, Panel, Separator, type PanelImperativeHandle } from 'react-resizable-panels';
 import type { Locale, MenuCommand, Preferences } from '@shared/types';
+import { DARK_THEMES } from '@shared/types';
 import type { Studio } from '../studio';
 import { useI18n } from '../i18n';
 import { TopBar } from './TopBar';
 import { Navigator } from './Navigator';
-import { Inspector } from './Inspector';
+import { ChatPanel, type SideTab } from './ChatPanel';
 import { CenterArea } from './CenterArea';
 import { TerminalPanel } from './TerminalPanel';
 import { SettingsDialog } from './SettingsDialog';
 import { CommandPalette, type PaletteCommand } from './CommandPalette';
+import { ActivityBar } from './ActivityBar';
+import { StatusBar } from './StatusBar';
+import type { CenterTab } from './CenterArea';
 
 export interface WorkbenchHandle {
   run(command: MenuCommand): void;
@@ -34,6 +38,10 @@ export function Workbench({ ref, prefs, studio, draft, onDraftChange, onLocaleCh
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [terminalOpen, setTerminalOpen] = useState(false);
+  const [tab, setTab] = useState<CenterTab>('diff');
+  const [side, setSide] = useState<SideTab>('chat');
+  const [navigatorOpen, setNavigatorOpen] = useState(true);
+  const [inspectorOpen, setInspectorOpen] = useState(true);
 
   const toggle = (panel: PanelImperativeHandle | null) => {
     if (!panel) return;
@@ -61,18 +69,31 @@ export function Workbench({ ref, prefs, studio, draft, onDraftChange, onLocaleCh
         toggle(inspector.current);
         break;
       case 'focus-composer':
-        composer.current?.focus();
+        setSide('chat');
+        if (inspector.current?.isCollapsed()) inspector.current.expand();
+        setTimeout(() => composer.current?.focus(), 0);
         break;
     }
   }, []);
 
   useImperativeHandle(ref, () => ({ run }), [run]);
 
+  const openSide = (next: SideTab) => {
+    setSide(next);
+    if (inspector.current?.isCollapsed()) inspector.current.expand();
+  };
+
   const commands: PaletteCommand[] = [
     { id: 'lang-tr', label: t('palette.cmd.languageTr'), keywords: ['Türkçe', 'Turkish', 'language', 'dil'], run: () => void onLocaleChange('tr') },
     { id: 'lang-en', label: t('palette.cmd.languageEn'), keywords: ['English', 'İngilizce', 'language', 'dil'], run: () => void onLocaleChange('en') },
     { id: 'theme-light', label: t('palette.cmd.themeLight'), keywords: ['theme', 'tema', 'light', 'açık'], run: () => void onPrefsChange({ theme: 'light' }) },
     { id: 'theme-dark', label: t('palette.cmd.themeDark'), keywords: ['theme', 'tema', 'dark', 'koyu'], run: () => void onPrefsChange({ theme: 'dark' }) },
+    ...DARK_THEMES.map((d) => ({
+      id: `dark-${d}`,
+      label: `${t('settings.darkTheme')}: ${t(`settings.darkTheme.${d}`)}`,
+      keywords: ['theme', 'tema', 'dark', 'koyu', d],
+      run: () => void onPrefsChange({ theme: 'dark', darkTheme: d }),
+    })),
     { id: 'theme-system', label: t('palette.cmd.themeSystem'), keywords: ['theme', 'tema', 'system', 'sistem'], run: () => void onPrefsChange({ theme: 'system' }) },
     { id: 'terminal', label: t('palette.cmd.toggleTerminal'), keywords: ['terminal'], shortcut: '⌘J', run: () => run('toggle-terminal') },
     { id: 'navigator', label: t('palette.cmd.toggleNavigator'), keywords: ['repositories', 'depolar', 'tasks', 'görevler'], shortcut: '⌘B', run: () => run('toggle-navigator') },
@@ -83,36 +104,60 @@ export function Workbench({ ref, prefs, studio, draft, onDraftChange, onLocaleCh
 
   return (
     <div className="workbench" data-platform={window.synapse.platform}>
-      <TopBar task={studio.selectedTask} onLocaleChange={(l) => void onLocaleChange(l)} onOpenPalette={() => run('open-command-palette')} onOpenSettings={() => run('open-settings')} />
+      <TopBar
+        onLocaleChange={(l) => void onLocaleChange(l)}
+        onOpenPalette={() => run('open-command-palette')}
+        navigatorOpen={navigatorOpen}
+        inspectorOpen={inspectorOpen}
+        onToggleNavigator={() => run('toggle-navigator')}
+        onToggleInspector={() => run('toggle-inspector')}
+      />
+      <div className="workbench__main">
+      <ActivityBar
+        studio={studio}
+        tab={tab}
+        side={inspectorOpen ? side : null}
+        navigatorOpen={navigatorOpen}
+        onToggleNavigator={() => run('toggle-navigator')}
+        onSide={openSide}
+        onTab={setTab}
+        onOpenSettings={() => run('open-settings')}
+      />
       <Group orientation="horizontal" className="workbench__body">
-        <Panel id="navigator" panelRef={navigator} defaultSize="18%" minSize="12%" maxSize="35%" collapsible className="pane">
+        <Panel id="navigator" panelRef={navigator} defaultSize="244px" minSize="180px" maxSize="400px" collapsible className="pane pane--sidebar" onResize={(size) => setNavigatorOpen(size.inPixels > 0)}>
           <Navigator studio={studio} />
         </Panel>
         <Separator className="resize-handle" />
         <Panel id="center" minSize="30%" className="pane pane--center">
           <Group orientation="vertical">
             <Panel id="main" minSize="30%">
-              <CenterArea draft={draft} onDraftChange={onDraftChange} composerRef={composer} prefs={prefs} onPrefsChange={onPrefsChange} studio={studio} />
+              <CenterArea tab={tab} onTab={setTab} onDraftChange={onDraftChange} onUseForTask={() => openSide('chat')} studio={studio} />
             </Panel>
             <Separator className="resize-handle resize-handle--horizontal" />
             <Panel
               id="terminal"
               panelRef={terminal}
-              defaultSize="34px"
+              defaultSize="28px"
               minSize="120px"
-              collapsedSize="34px"
+              collapsedSize="28px"
               collapsible
-              onResize={(size) => setTerminalOpen(size.inPixels > 40)}
+              onResize={(size) => setTerminalOpen(size.inPixels > 34)}
             >
               <TerminalPanel open={terminalOpen} onToggle={() => run('toggle-terminal')} output={studio.terminal} />
             </Panel>
           </Group>
         </Panel>
         <Separator className="resize-handle" />
-        <Panel id="inspector" panelRef={inspector} defaultSize="22%" minSize="14%" maxSize="40%" collapsible className="pane">
-          <Inspector studio={studio} />
+        <Panel id="inspector" panelRef={inspector} defaultSize="420px" minSize="320px" maxSize="720px" collapsible className="pane pane--sidebar" onResize={(size) => setInspectorOpen(size.inPixels > 0)}>
+          <ChatPanel side={side} onSide={setSide} draft={draft} onDraftChange={onDraftChange} composerRef={composer} prefs={prefs} onPrefsChange={onPrefsChange} studio={studio} />
         </Panel>
       </Group>
+      </div>
+      <StatusBar
+        studio={studio}
+        onOpenInspector={() => openSide('agents')}
+        onToggleTerminal={() => run('toggle-terminal')}
+      />
       <SettingsDialog open={settingsOpen} onClose={() => setSettingsOpen(false)} prefs={prefs} onLocaleChange={onLocaleChange} onPrefsChange={onPrefsChange} />
       <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} commands={commands} />
     </div>
