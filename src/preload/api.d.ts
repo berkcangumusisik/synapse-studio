@@ -1,6 +1,7 @@
 import type { CoreEventMessage, CoreMethods, CoreMethod, MenuCommand, Preferences } from '../shared/types';
 import type { Repository } from '../shared/tasks';
-import type { PreviewBounds, PreviewSpec } from '../shared/preview';
+import type { DocumentEntry, PreviewBounds, PreviewSpec } from '../shared/preview';
+import type { ExportDraft, ExportRequest } from '../shared/export';
 
 export interface SynapseApi {
   platform: string;
@@ -12,6 +13,17 @@ export interface SynapseApi {
   pickRepository(): Promise<Repository | null>;
   /** Saves a memory backup through the native save dialog; returns the path or null. */
   exportMemory(): Promise<string | null>;
+  exports: {
+    create(request: ExportRequest): Promise<ExportDraft>;
+    render(draftId: string, redacted: string[]): Promise<ExportDraft>;
+    save(draftId: string, fileName: string, editedPng?: string): Promise<string | null>;
+    discard(draftId: string): Promise<void>;
+  };
+  documents: {
+    open(): Promise<DocumentEntry | null>;
+    list(): Promise<DocumentEntry[]>;
+    remove(id: string): Promise<void>;
+  };
   preview: {
     open(id: string, spec: PreviewSpec): Promise<void>;
     update(id: string, spec: PreviewSpec, reload: boolean): Promise<void>;

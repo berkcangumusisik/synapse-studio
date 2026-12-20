@@ -8,6 +8,7 @@ import { TaskEngine } from './tasks';
 import { createGit, currentBranch, detectDevCommand, detectTestCommand, repositoryRoot } from './git';
 import { DevServers, detectLocales } from './dev-servers';
 import { Prototypes } from './prototypes';
+import type { ExportItem, ExportSection } from '@shared/export';
 import { ProjectIndex } from './project-index';
 import { MemoryStore } from './memory';
 
@@ -112,7 +113,44 @@ const handlers: Handlers = {
   'prototypes.delete': ({ id }) => (prototypes.delete(id), null),
   'prototypes.entry': ({ id, key }) => prototypes.entry(id, key),
   'prototypes.root': () => prototypes.rootPath,
+  'export.content': ({ items }) => exportContent(items),
 };
+
+/**
+ * The allowlist: only these fields of the selected items ever reach an export. Notes, prompts, agent
+ * messages, terminal output, usage, accounts, absolute paths and memory are never read here.
+ */
+async function exportContent(items: ExportItem[]): Promise<ExportSection[]> {
+  const sections: ExportSection[] = [];
+  for (const item of items) {
+    if (item.kind === 'variant') {
+      const set = prototypes.get(item.setId);
+      const variant = set?.variants.find((v) => v.key === item.key && v.status === 'ready');
+      const entry = set && variant ? prototypes.entry(set.id, variant.key) : null;
+      if (set && variant && entry) sections.push({ type: 'variant', title: `${set.brief} · ${variant.key}`, direction: variant.combinedFrom ?? variant.direction, device: set.device, entry, protoLocale: set.locale });
+      continue;
+    }
+    const task = store.getTask(item.taskId);
+    if (!task) continue;
+    const events = store.listEvents(task.id).map((e) => e.data);
+    if (item.kind === 'task-plan' && task.plan) sections.push({ type: 'plan', title: task.title, text: task.plan.replace(/```synapse-workstreams[\s\S]*?```/g, '').trim() });
+    if (item.kind === 'task-review') {
+      const review = [...events].reverse().find((e) => e.kind === 'review');
+      if (review?.kind === 'review') sections.push({ type: 'review', title: task.title, summary: review.summary, findings: review.findings });
+    }
+    if (item.kind === 'task-tests') {
+      const results = events.filter((e) => e.kind === 'tests').map((e) => (e.kind === 'tests' ? { repo: e.repo, command: e.command, passed: e.command ? e.exitCode === 0 : null } : null)).filter((r): r is NonNullable<typeof r> => r !== null);
+      if (results.length) sections.push({ type: 'tests', title: task.title, results });
+    }
+    if (item.kind === 'task-files') {
+      // Paths relative to each repository; never the absolute location on this computer.
+      const diffs = await engine.diffs(task.id);
+      const files = diffs.flatMap((d) => d.files.map((f) => (diffs.length > 1 ? `${d.name}/${f}` : f)));
+      if (files.length) sections.push({ type: 'files', title: task.title, files });
+    }
+  }
+  return sections;
+}
 
 function notifyMemory<T>(value: T): T {
   emit('memory', memory.list());

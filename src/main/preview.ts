@@ -15,12 +15,12 @@ interface Entry {
 
 const LOOPBACK = /^(https?|wss?):\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d+)?(\/|$)/i;
 
-export function isAllowedPreviewUrl(url: string, prototypesRoot: string): boolean {
+export function isAllowedPreviewUrl(url: string, roots: string | string[]): boolean {
   if (LOOPBACK.test(url)) return true;
   if (url.startsWith('file://')) {
     try {
       const path = resolve(fileURLToPath(url));
-      return path.startsWith(resolve(prototypesRoot) + '/');
+      return (Array.isArray(roots) ? roots : [roots]).some((root) => root && path.startsWith(resolve(root) + '/'));
     } catch {
       return false;
     }
@@ -34,7 +34,7 @@ export class PreviewManager {
 
   constructor(
     private window: () => BrowserWindow | undefined,
-    private prototypesRoot: () => string,
+    private prototypesRoot: () => string | string[],
   ) {}
 
   ids(): string[] {
@@ -60,7 +60,9 @@ export class PreviewManager {
       ses.setPermissionRequestHandler((_wc, _p, cb) => cb(false));
       ses.setPermissionCheckHandler(() => false);
       ses.webRequest.onBeforeRequest((details, cb) => cb({ cancel: !isAllowedPreviewUrl(details.url, this.prototypesRoot()) }));
-      const view = new WebContentsView({ webPreferences: { partition, sandbox: true, contextIsolation: true, nodeIntegration: false, webSecurity: true, spellcheck: false } });
+      // plugins: Chromium's built-in PDF viewer for document previews (zoom, page navigation).
+      const view = new WebContentsView({ webPreferences: { partition, sandbox: true, contextIsolation: true, nodeIntegration: false, webSecurity: true, spellcheck: false, plugins: true } });
+      view.webContents.setVisualZoomLevelLimits(1, 4).catch(() => undefined); // pinch zoom
       view.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
       view.webContents.on('will-navigate', (event, url) => {
         if (!isAllowedPreviewUrl(url, this.prototypesRoot())) event.preventDefault();

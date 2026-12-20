@@ -27,6 +27,7 @@ import type { AgentStatus, AgentId, ProviderLimits } from './agents';
 import type { Repository, RepoDiff, Task, TaskEvent } from './tasks';
 import type { IndexStatus, Memory, MemoryKind, SearchHit } from './project';
 import type { DevServerStatus, PrototypeSet, VariantKey } from './preview';
+import type { ExportItem, ExportSection } from './export';
 
 export interface CoreInfo {
   sqliteVersion: string;
@@ -91,6 +92,7 @@ export interface CoreInternalMethods {
   'repos.add': { params: { path: string }; result: Repository };
   'memory.export': { params: undefined; result: string };
   'prototypes.root': { params: undefined; result: string };
+  'export.content': { params: { items: ExportItem[] }; result: ExportSection[] };
 }
 
 export type CoreMethod = keyof CoreMethods;

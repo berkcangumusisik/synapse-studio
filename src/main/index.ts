@@ -8,6 +8,9 @@ import { startCore, type CoreClient } from './core-client';
 import { buildMenu } from './menu';
 import { applySecurityBaseline, isAllowedAppUrl } from './security';
 import { PreviewManager } from './preview';
+import { Exporter } from './exporter';
+import { Documents } from './documents';
+import type { ExportRequest } from '@shared/export';
 import type { PreviewBounds, PreviewSpec } from '@shared/preview';
 
 app.setName('Synapse Studio');
@@ -26,7 +29,10 @@ let core: CoreClient | undefined;
 let mainWindow: BrowserWindow | undefined;
 let prefs: Preferences | undefined;
 let prototypesRoot = '';
-const previews = new PreviewManager(() => mainWindow, () => prototypesRoot);
+const appFolder = (name: string) => join(app.getPath('userData'), name);
+const exporter = new Exporter(() => appFolder('exports'), () => prototypesRoot);
+const documents = new Documents(() => appFolder('documents'));
+const previews = new PreviewManager(() => mainWindow, () => [prototypesRoot, exporter.draftsRoot(), documents.root()]);
 (globalThis as { __synapsePreviews?: PreviewManager }).__synapsePreviews = previews;
 
 const systemLocale = (): Locale => (app.getPreferredSystemLanguages()[0]?.toLowerCase().startsWith('tr') ? 'tr' : 'en');
@@ -94,6 +100,39 @@ function registerIpc(): void {
     return target.filePath;
   });
 
+  // Exports: built from allowlisted content, previewed as a draft, saved only where the user chooses.
+  ipcMain.handle('export:create', async (event, request: ExportRequest) => {
+    trusted(event);
+    const sections = await core!.request('export.content', { items: request.items });
+    return exporter.create(request, sections);
+  });
+  ipcMain.handle('export:render', (event, draftId: string, redacted: string[]) => (trusted(event), exporter.render(String(draftId), (redacted ?? []).map(String))));
+  ipcMain.handle('export:discard', (event, draftId: string) => (trusted(event), exporter.discard(String(draftId))));
+  ipcMain.handle('export:save', async (event, draftId: string, fileName: string, editedPng?: string) => {
+    trusted(event);
+    if (!mainWindow) return null;
+    const ext = String(fileName).split('.').pop() ?? 'pdf';
+    const target = process.env.SYNAPSE_TEST_SAVE_PATH
+      ? { canceled: false, filePath: process.env.SYNAPSE_TEST_SAVE_PATH }
+      : await dialog.showSaveDialog(mainWindow, { defaultPath: String(fileName), filters: [{ name: ext.toUpperCase(), extensions: [ext] }] });
+    if (target.canceled || !target.filePath) return null;
+    exporter.save(String(draftId), target.filePath, editedPng);
+    return target.filePath;
+  });
+
+  // Documents for device preview: copied into an app-owned folder (Markdown rendered to HTML).
+  ipcMain.handle('documents:open', async (event) => {
+    trusted(event);
+    if (!mainWindow) return null;
+    const picked = process.env.SYNAPSE_TEST_PICK_DOCUMENT
+      ? { canceled: false, filePaths: [process.env.SYNAPSE_TEST_PICK_DOCUMENT] }
+      : await dialog.showOpenDialog(mainWindow, { properties: ['openFile'], filters: [{ name: 'Documents', extensions: ['pdf', 'md', 'markdown', 'html', 'htm', 'txt'] }] });
+    if (picked.canceled || !picked.filePaths[0]) return null;
+    return documents.add(picked.filePaths[0]);
+  });
+  ipcMain.handle('documents:list', (event) => (trusted(event), documents.list()));
+  ipcMain.handle('documents:remove', (event, id: string) => (trusted(event), documents.remove(String(id))));
+
   // Memory backup: saved where the user chooses; nothing else is written.
   ipcMain.handle('app:exportMemory', async (event) => {
     if (!isTrustedSender(event) || !mainWindow) throw new Error('Untrusted sender');
@@ -156,6 +195,7 @@ app.whenReady().then(async () => {
   });
   registerIpc();
   prototypesRoot = await core.request('prototypes.root', undefined);
+  exporter.cleanup();
   applyPreferences(await core.request('prefs.get', undefined));
   refreshMenu();
   mainWindow = createWindow();

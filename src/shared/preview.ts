@@ -69,3 +69,14 @@ export interface PrototypeSet {
   createdAt: string;
   updatedAt: string;
 }
+
+/** A document copied into the app's own folder for device preview. */
+export interface DocumentEntry {
+  id: string;
+  name: string;
+  kind: 'pdf' | 'html';
+  file: string;
+  addedAt: string;
+  /** Absolute path inside the app-owned documents folder. */
+  path: string;
+}

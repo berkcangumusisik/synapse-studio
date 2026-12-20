@@ -33,6 +33,17 @@ const api: SynapseApi = {
   exportMemory() {
     return ipcRenderer.invoke('app:exportMemory') as Promise<string | null>;
   },
+  exports: {
+    create: (request) => ipcRenderer.invoke('export:create', request),
+    render: (draftId, redacted) => ipcRenderer.invoke('export:render', draftId, redacted),
+    save: (draftId, fileName, editedPng) => ipcRenderer.invoke('export:save', draftId, fileName, editedPng),
+    discard: (draftId) => ipcRenderer.invoke('export:discard', draftId),
+  },
+  documents: {
+    open: () => ipcRenderer.invoke('documents:open'),
+    list: () => ipcRenderer.invoke('documents:list'),
+    remove: (id) => ipcRenderer.invoke('documents:remove', id),
+  },
   preview: {
     open: (id, spec) => ipcRenderer.invoke('preview:open', id, spec),
     update: (id, spec, reload) => ipcRenderer.invoke('preview:update', id, spec, reload),

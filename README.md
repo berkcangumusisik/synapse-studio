@@ -3,7 +3,7 @@
 A local desktop studio that lets one developer plan, approve and review work done by
 Claude Code and OpenAI Codex CLI on their own repositories.
 
-> Status: early development (milestone M4: device previews and three-variant prototypes).
+> Status: early development (milestone M5: exports you send yourself, and document previews).
 
 ## Principles
 
@@ -82,6 +82,24 @@ npm run smoke:real
   generated with mock data into an app-owned sandbox folder, never a repository, with no external URLs.
   Compare side by side, take notes, regenerate one, combine chosen parts into D, choose one and turn it into
   a normal task.
+
+### Exports and document previews
+
+- Export only what you select: prototype screens and report sections of tasks (plan, review findings, test
+  results, changed file names). Conversations, agent messages, terminal output, usage, account details,
+  absolute paths, memory and private notes are never read for an export.
+- Formats: **PNG** for one screen (with crop and black-box redaction), **PDF** for plans and comparisons
+  (narrow single column for phones, one concept per page, PDF metadata replaced), **offline HTML demo**
+  for interactions (prototype embedded in a sandboxed frame, external links removed, network blocked by
+  CSP; the file includes the prototype's own client code). The export language is separate from the UI
+  language and never translates text inside screenshots.
+- A final preview shows the exact file, its format, language and size. Visible text is checked for emails,
+  phone numbers, card numbers, secrets/keys and local paths; secrets and paths are redacted by default.
+  Text inside images cannot be checked automatically. Files are saved only where you choose; there is no
+  send button and nothing is uploaded. Drafts are deleted after saving or discarding.
+- **Documents**: open a PDF, Markdown, HTML or text file to view it at phone, tablet or desktop width,
+  portrait or landscape, with pinch zoom, the PDF viewer's page navigation and a full-screen presentation
+  mode. A copy is kept in the app's own folder; Markdown tables are reflowed into labelled rows.
 
 ### Local project intelligence
 
