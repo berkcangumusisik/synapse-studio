@@ -1,0 +1,1 @@
+{"name":"synapse-spike-s3","private":true,"version":"0.0.0","main":"main.cjs","devDependencies":{"electron":"^45.8.2"}}
