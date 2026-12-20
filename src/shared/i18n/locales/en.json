@@ -511,5 +511,16 @@
   "map.routes": "Routes",
   "map.schemas": "Schemas and types",
   "map.graph": "Dependency graph",
-  "map.noGraph": "No imports between files found."
+  "map.noGraph": "No imports between files found.",
+  "center.tab.office": "Office",
+  "office.title": "Virtual office",
+  "office.note": "Shows only real task events.",
+  "office.idle": "Idle",
+  "office.reading": "Reading",
+  "office.writing": "Writing",
+  "office.denied": "Blocked",
+  "office.thinking": "Thinking",
+  "office.reviewing": "Reviewing",
+  "office.testing": "Checking",
+  "office.waiting": "Waiting for you"
 }

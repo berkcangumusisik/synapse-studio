@@ -11,6 +11,7 @@ import { PreviewView } from './PreviewView';
 import { PrototypesView } from './PrototypesView';
 import { ExportView } from './ExportView';
 import { DocumentsView } from './DocumentsView';
+import { OfficeView } from './OfficeView';
 
 const TABS = [
   { id: 'conversation', label: 'center.tab.conversation' },
@@ -20,6 +21,7 @@ const TABS = [
   { id: 'prototypes', label: 'center.tab.prototypes' },
   { id: 'export', label: 'center.tab.export' },
   { id: 'documents', label: 'center.tab.documents' },
+  { id: 'office', label: 'center.tab.office' },
 ] as const satisfies readonly { id: string; label: MessageKey }[];
 
 interface Props {
@@ -88,6 +90,7 @@ export function CenterArea({ draft, onDraftChange, composerRef, prefs, onPrefsCh
         {active === 'preview' && <PreviewView studio={studio} />}
         {active === 'export' && <ExportView studio={studio} />}
         {active === 'documents' && <DocumentsView />}
+        {active === 'office' && <OfficeView studio={studio} />}
         {active === 'prototypes' && (
           <PrototypesView
             studio={studio}

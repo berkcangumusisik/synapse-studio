@@ -511,5 +511,16 @@
   "map.routes": "Route'lar",
   "map.schemas": "Şemalar ve tipler",
   "map.graph": "Bağımlılık grafiği",
-  "map.noGraph": "Dosyalar arası import bulunamadı."
+  "map.noGraph": "Dosyalar arası import bulunamadı.",
+  "center.tab.office": "Ofis",
+  "office.title": "Sanal ofis",
+  "office.note": "Yalnızca gerçek görev olaylarını gösterir.",
+  "office.idle": "Boşta",
+  "office.reading": "Okuyor",
+  "office.writing": "Yazıyor",
+  "office.denied": "Engellendi",
+  "office.thinking": "Düşünüyor",
+  "office.reviewing": "Review ediyor",
+  "office.testing": "Kontrol ediyor",
+  "office.waiting": "Sizi bekliyor"
 }

@@ -847,3 +847,28 @@ body.presenting .preview-view { grid-template-columns: 1fr; }
 .graph__edge { stroke: var(--border-strong); stroke-width: 1; }
 .graph__node { fill: var(--bg-raised); stroke: var(--border-strong); }
 .graph__label { font: 11px var(--font-mono); fill: var(--text); }
+
+/* ---- Virtual office --------------------------------------------------------------------- */
+.center__content:has(.office) { padding: 0; }
+.office { width: 100%; padding: var(--space-4) var(--space-6); display: grid; gap: var(--space-3); align-content: start; }
+.office__floor { display: grid; grid-template-columns: repeat(3, minmax(180px, 1fr)); gap: var(--space-6); padding: var(--space-6); border-radius: var(--radius-lg); background: repeating-linear-gradient(90deg, var(--bg-panel) 0 40px, var(--bg) 40px 80px); }
+.desk { margin: 0; display: grid; justify-items: center; gap: var(--space-2); }
+.desk__person { position: relative; width: 70px; height: 80px; }
+.desk__head { position: absolute; left: 22px; top: 0; width: 26px; height: 26px; border-radius: 50%; background: #f1c27d; }
+.desk__body { position: absolute; left: 12px; top: 28px; width: 46px; height: 46px; border-radius: 18px 18px 6px 6px; background: var(--accent); }
+.desk--idle .desk__body { background: var(--text-faint); }
+.desk--waiting .desk__body { background: var(--warn-text); }
+.desk--denied .desk__body { background: var(--error-text); }
+.desk__table { width: 150px; height: 34px; border-radius: 6px; background: #8a6a4a; display: grid; place-items: center; }
+.desk__screen { width: 54px; height: 22px; margin-top: -40px; border-radius: 3px; background: #26272b; border: 3px solid #3a3b42; }
+.desk--writing .desk__screen, .desk--reading .desk__screen, .desk--reviewing .desk__screen { background: #2f6fdb; }
+.desk--writing .desk__body { animation: type 0.35s ease-in-out infinite alternate; }
+.desk--reading .desk__head, .desk--thinking .desk__head { animation: nod 1.6s ease-in-out infinite; }
+.desk__lens { position: absolute; right: -6px; top: 34px; width: 18px; height: 18px; border: 3px solid var(--text); border-radius: 50%; animation: sweep 1.2s ease-in-out infinite alternate; }
+.desk__stop, .desk__bubble { position: absolute; right: -14px; top: -8px; font-size: 20px; }
+.desk__bubble { width: 24px; height: 24px; border-radius: 50%; background: var(--warn-bg); color: var(--warn-text); display: grid; place-items: center; font-weight: 700; font-size: 14px; }
+.desk figcaption { display: grid; justify-items: center; gap: 2px; text-align: center; }
+@keyframes type { to { transform: translateY(2px); } }
+@keyframes nod { 50% { transform: translateY(2px); } }
+@keyframes sweep { to { transform: translateX(-10px); } }
+:root[data-motion='reduce'] .desk * { animation: none !important; }

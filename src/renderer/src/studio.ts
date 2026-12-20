@@ -20,6 +20,8 @@ export interface Studio {
   terminal: string;
   error: string | null;
   indexStatus: Record<string, IndexStatus>;
+  /** Latest event of every task, for views that follow all work (the office). */
+  latestEvents: Record<string, TaskEvent>;
   servers: Record<string, DevServerStatus>;
   prototypes: PrototypeSet[];
   call<M extends Parameters<typeof window.synapse.request>[0]>(method: M, params: Parameters<typeof window.synapse.request<M>>[1]): Promise<Awaited<ReturnType<typeof window.synapse.request<M>>> | undefined>;
@@ -50,6 +52,7 @@ export function useStudio(): Studio {
   const [terminal, setTerminal] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
   const [indexStatus, setIndexStatus] = useState<Record<string, IndexStatus>>({});
+  const [latestEvents, setLatestEvents] = useState<Record<string, TaskEvent>>({});
   const [memories, setMemories] = useState<Memory[]>([]);
   const [servers, setServers] = useState<Record<string, DevServerStatus>>({});
   const [prototypes, setPrototypes] = useState<PrototypeSet[]>([]);
@@ -97,6 +100,7 @@ export function useStudio(): Studio {
         case 'task_event': {
           const ev = event.payload as TaskEvent;
           if (!ev?.taskId) break;
+          if (ev.data.kind !== 'state' && ev.data.kind !== 'usage') setLatestEvents((prev) => ({ ...prev, [ev.taskId]: ev }));
           setEvents((prev) => (prev[ev.taskId] ? { ...prev, [ev.taskId]: prev[ev.taskId]!.some((e) => e.id === ev.id) ? prev[ev.taskId]! : [...prev[ev.taskId]!, ev] } : prev));
           break;
         }
@@ -137,6 +141,7 @@ export function useStudio(): Studio {
     terminal: selectedId ? (terminal[selectedId] ?? '') : '',
     error,
     indexStatus,
+    latestEvents,
     memories,
     servers,
     prototypes,

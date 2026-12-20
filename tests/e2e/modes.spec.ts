@@ -37,6 +37,10 @@ test('slash intents, answers, and consensus plans in the composer', async () => 
   await p.getByRole('region', { name: 'Codex planı' }).getByRole('button', { name: 'Bu planı kullan' }).click();
   await expect(p.getByRole('region', { name: 'Plan', exact: true }).last()).toContainText('Codex planı');
   await p.screenshot({ path: join('test-results', 'screenshots', '19-consensus-tr.png') });
+  await p.getByRole('tab', { name: 'Ofis' }).click();
+  await expect(p.getByTestId('desk-synapse')).toContainText('Sizi bekliyor');
+  await expect(p.getByTestId('desk-claude')).toContainText('Boşta');
+  await p.screenshot({ path: join('test-results', 'screenshots', '20-office-tr.png') });
   await app.close();
   rmSync(userData, { recursive: true, force: true });
   rmSync(repo, { recursive: true, force: true });
