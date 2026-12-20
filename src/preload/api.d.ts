@@ -2,6 +2,7 @@ import type { CoreEventMessage, CoreMethods, CoreMethod, MenuCommand, Preference
 import type { Repository } from '../shared/tasks';
 import type { DocumentEntry, PreviewBounds, PreviewSpec } from '../shared/preview';
 import type { ExportDraft, ExportRequest } from '../shared/export';
+import type { DeviceInfo, DeviceInput, DeviceTarget, TrimRange } from '../shared/recording';
 
 export interface SynapseApi {
   platform: string;
@@ -23,6 +24,30 @@ export interface SynapseApi {
     open(): Promise<DocumentEntry | null>;
     list(): Promise<DocumentEntry[]>;
     remove(id: string): Promise<void>;
+  };
+  recorder: {
+    ffmpeg(): Promise<boolean>;
+    arm(ids: string[]): Promise<number>;
+    disarm(): Promise<void>;
+    exportWeb(webm: ArrayBuffer, trim: TrimRange, name: string): Promise<string | null>;
+    indicators(id: string, on: boolean): Promise<void>;
+    devices(): Promise<DeviceTarget[]>;
+    openSimulator(udid: string): Promise<void>;
+    deviceStart(target: DeviceTarget): Promise<string>;
+    devicePause(id: string): Promise<void>;
+    deviceResume(id: string): Promise<void>;
+    deviceFinish(id: string, trim: TrimRange): Promise<{ path: string; bytes: ArrayBuffer }>;
+    deviceSave(id: string, path: string, name: string): Promise<string | null>;
+    deviceDiscard(id: string): Promise<void>;
+  };
+  devices: {
+    list(): Promise<DeviceInfo[]>;
+    boot(id: string, window: boolean): Promise<void>;
+    shutdown(id: string): Promise<void>;
+    window(id: string): Promise<void>;
+    frame(device: DeviceInfo): Promise<string | null>;
+    input(device: DeviceInfo, input: DeviceInput): Promise<void>;
+    locale(device: DeviceInfo, locale: string): Promise<void>;
   };
   preview: {
     open(id: string, spec: PreviewSpec): Promise<void>;

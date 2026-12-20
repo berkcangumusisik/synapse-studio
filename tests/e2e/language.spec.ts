@@ -16,7 +16,7 @@ async function launch(): Promise<{ app: ElectronApplication; page: Page }> {
   const env: Record<string, string> = {
     PATH: process.env.PATH ?? '',
     HOME: process.env.HOME ?? '',
-    SYNAPSE_USER_DATA: userData,
+    SYNAPSE_USER_DATA: userData, SYNAPSE_TEST_QUIET: '1',
     SYNAPSE_TEST_PATH: fakes.path,
     SYNAPSE_TEST_PICK_FOLDER: repo,
   };

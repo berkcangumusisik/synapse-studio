@@ -11,7 +11,7 @@ const devCsp = (): Plugin => ({
   transformIndexHtml: (html) =>
     html.replace(
       /<meta http-equiv="Content-Security-Policy" content="[^"]*"/,
-      `<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' ws://127.0.0.1:*; base-uri 'none'; form-action 'none'"`,
+      `<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src blob:; connect-src 'self' ws://127.0.0.1:*; base-uri 'none'; form-action 'none'"`,
     ),
 });
 

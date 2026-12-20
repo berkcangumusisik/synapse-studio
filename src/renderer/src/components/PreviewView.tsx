@@ -4,8 +4,11 @@ import { DEVICES } from '@shared/preview';
 import { useI18n } from '../i18n';
 import type { Studio } from '../studio';
 import { PreviewPane } from './PreviewPane';
+import { RecorderPanel } from './RecorderPanel';
+import { DeviceScreen } from './DeviceScreen';
+import type { DeviceInfo } from '@shared/recording';
 
-type Source = { kind: 'server'; repoId: string } | { kind: 'prototype'; setId: string; key: VariantKey } | null;
+type Source = { kind: 'server'; repoId: string } | { kind: 'prototype'; setId: string; key: VariantKey } | { kind: 'device'; id: string } | null;
 
 export function PreviewView({ studio }: { studio: Studio }) {
   const { t } = useI18n();
@@ -20,6 +23,17 @@ export function PreviewView({ studio }: { studio: Studio }) {
   const [reloadToken, setReloadToken] = useState(0);
   const [url, setUrl] = useState<string | null>(null);
   const [saved, setSaved] = useState<string | null>(null);
+  const [armed, setArmed] = useState(false);
+  const [devices, setDevices] = useState<DeviceInfo[] | null>(null);
+  const [booting, setBooting] = useState<string | null>(null);
+  const [deviceError, setDeviceError] = useState<string | null>(null);
+  const refreshDevices = async () => setDevices(await window.synapse.devices.list());
+  const [allDevices, setAllDevices] = useState(false);
+  // Running devices first, then Android AVDs, then iPhones/iPads of the newest iOS; the rest on request.
+  const newestIos = (devices ?? []).filter((d) => d.kind === 'ios').map((d) => d.os).sort((a, b) => b.localeCompare(a, undefined, { numeric: true }))[0];
+  const shownDevices = [...(devices ?? [])]
+    .filter((d) => allDevices || d.running || d.kind === 'android' || (d.os === newestIos && /iPhone|iPad/.test(d.name)))
+    .sort((a, b) => Number(b.running) - Number(a.running) || (a.kind === b.kind ? a.name.localeCompare(b.name) : a.kind === 'android' ? -1 : 1));
 
   const repoId = source?.kind === 'server' ? source.repoId : source?.kind === 'prototype' ? (studio.prototypes.find((p) => p.id === source.setId)?.repoId ?? null) : null;
   useEffect(() => {
@@ -64,11 +78,77 @@ export function PreviewView({ studio }: { studio: Studio }) {
             </span>
           </button>
         ))}
+        <h3 className="panel__heading">
+          {t('rec.devices')}
+          <button type="button" className="button button--ghost button--small" onClick={() => void refreshDevices()}>
+            {t('agent.refresh')}
+          </button>
+        </h3>
+        {devices === null && <p className="hint">{t('rec.devicesHint')}</p>}
+        {devices?.length === 0 && <p className="hint">{t('rec.noDevices')}</p>}
+        {devices &&
+          shownDevices.map((d) => (
+            <div key={d.id} className={`repo ${source?.kind === 'device' && source.id === d.id ? 'repo--selected' : ''}`} data-testid={`device-${d.avd ?? d.id}`}>
+              <button type="button" className="list__button list__title" disabled={!d.running} onClick={() => setSource({ kind: 'device', id: d.id })}>
+                {d.kind === 'ios' ? '' : '🤖 '}
+                {d.name}
+              </button>
+              <span className="hint">
+                {d.os} · {d.running ? t('dev.running') : t('dev.off')}
+              </span>
+              <div className="memory__actions">
+                {!d.running ? (
+                  <button
+                    type="button"
+                    className="button button--small"
+                    disabled={booting !== null}
+                    onClick={async () => {
+                      setBooting(d.id);
+                      setDeviceError(null);
+                      try {
+                        await window.synapse.devices.boot(d.id, false);
+                        const list = await window.synapse.devices.list();
+                        setDevices(list);
+                        const booted = list.find((x) => (d.avd ? x.avd === d.avd : x.id === d.id) && x.running);
+                        if (booted) setSource({ kind: 'device', id: booted.id });
+                      } catch (err) {
+                        setDeviceError(String(err).replace(/^Error invoking remote method '[^']+': (Error: )?/, ''));
+                      } finally {
+                        setBooting(null);
+                      }
+                    }}
+                  >
+                    {booting === d.id ? t('dev.booting') : t('dev.boot')}
+                  </button>
+                ) : (
+                  d.startedBySynapse && (
+                    <button
+                      type="button"
+                      className="button button--ghost button--small"
+                      onClick={async () => {
+                        await window.synapse.devices.shutdown(d.id);
+                        if (source?.kind === 'device' && source.id === d.id) setSource(null);
+                        await refreshDevices();
+                      }}
+                    >
+                      {t('dev.shutdown')}
+                    </button>
+                  )
+                )}
+              </div>
+            </div>
+          ))}
+        {devices && devices.length > shownDevices.length && (
+          <button type="button" className="button button--ghost button--small" onClick={() => setAllDevices(true)}>
+            {t('dev.showAll', { count: devices.length })}
+          </button>
+        )}
+        {deviceError && <p className="problem">{deviceError}</p>}
         <p className="hint">{t('preview.isolation')}</p>
       </aside>
 
       <section className="preview-view__main">
-        <div className="toolbar" role="toolbar" aria-label={t('preview.toolbar')}>
+        <div className="toolbar" role="toolbar" aria-label={t('preview.toolbar')} hidden={source?.kind === 'device'}>
           <label>
             <span>{t('preview.device')}</span>
             <select value={device} onChange={(e) => setDevice(e.target.value)}>
@@ -96,6 +176,7 @@ export function PreviewView({ studio }: { studio: Studio }) {
           <button type="button" className="button button--small" disabled={!url} onClick={() => setReloadToken((n) => n + 1)}>
             {t('preview.reload')}
           </button>
+          {url && source?.kind !== 'device' && <RecorderPanel paneIds={specs.map((_, i) => `preview-${i}`)} name={`${device}-${locales.slice(0, specs.length).join('-')}`} onArmedChange={setArmed} />}
         </div>
         {pending && (
           <div className="callout callout--warn" role="alertdialog" aria-label={t('preview.restartTitle')}>
@@ -118,10 +199,12 @@ export function PreviewView({ studio }: { studio: Studio }) {
           </div>
         )}
         {saved && <p className="callout callout--ok">{t('preview.saved', { path: saved })}</p>}
-        {!url ? (
+        {source?.kind === 'device' && devices?.find((d) => d.id === source.id) ? (
+          <DeviceScreen device={devices.find((d) => d.id === source.id)!} />
+        ) : !url ? (
           <p className="empty empty--center">{source ? t('preview.notRunning') : t('preview.pick')}</p>
         ) : (
-          <div className={`preview-grid ${compare ? 'preview-grid--two' : ''}`}>
+          <div className={`preview-grid ${compare ? 'preview-grid--two' : ''} ${armed ? 'preview-grid--armed' : ''}`}>
             {specs.map((spec, i) => (
               <figure key={i} className="preview-frame">
                 <figcaption className="toolbar">

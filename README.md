@@ -3,7 +3,7 @@
 A local desktop studio that lets one developer plan, approve and review work done by
 Claude Code and OpenAI Codex CLI on their own repositories.
 
-> Status: early development (milestone M5: exports you send yourself, and document previews).
+> Status: early development (milestone M6: screen recording and real simulators/emulators).
 
 ## Principles
 
@@ -100,6 +100,18 @@ npm run smoke:real
 - **Documents**: open a PDF, Markdown, HTML or text file to view it at phone, tablet or desktop width,
   portrait or landscape, with pinch zoom, the PDF viewer's page navigation and a full-screen presentation
   mode. A copy is kept in the app's own folder; Markdown tables are reflowed into labelled rows.
+
+### Recording and devices
+
+- Record a web preview, a prototype, a document view or two previews side by side. Only the previews'
+  own frames are captured, never the desktop or other windows; the boundary is shown before starting.
+  Pause/resume, elapsed time, playback, trim, optional device frame and touch indicators; audio is off.
+  Output is H.264 MP4 made with your own ffmpeg (Synapse does not ship or install it).
+- **Real iOS Simulators and Android Emulators**: listed from the installed SDKs, booted only on request,
+  shown live inside Synapse. Android takes taps, swipes, text and Back/Home from the app; iOS has no
+  supported input API, so its Simulator window opens for interaction. Per-device language (asks before
+  restarting the device UI) and device-screen recording (pause = segments). Synapse shuts down only the
+  devices it started. `npm run test:devices` runs the opt-in real-device test.
 
 ### Local project intelligence
 

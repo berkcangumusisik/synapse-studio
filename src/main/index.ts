@@ -10,6 +10,12 @@ import { applySecurityBaseline, isAllowedAppUrl } from './security';
 import { PreviewManager } from './preview';
 import { Exporter } from './exporter';
 import { Documents } from './documents';
+import { Recorder } from './recorder';
+import { DeviceHub } from './devices';
+import { session } from 'electron';
+import { execFile } from 'node:child_process';
+import { copyFileSync, readFileSync } from 'node:fs';
+import type { DeviceInfo, DeviceInput, DeviceTarget, TrimRange } from '@shared/recording';
 import type { ExportRequest } from '@shared/export';
 import type { PreviewBounds, PreviewSpec } from '@shared/preview';
 
@@ -32,6 +38,10 @@ let prototypesRoot = '';
 const appFolder = (name: string) => join(app.getPath('userData'), name);
 const exporter = new Exporter(() => appFolder('exports'), () => prototypesRoot);
 const documents = new Documents(() => appFolder('documents'));
+const recorder = new Recorder(() => appFolder('recordings'));
+const deviceHub = new DeviceHub();
+/** Preview ids the next getDisplayMedia calls may capture, in order. Empty: capture is refused. */
+let captureQueue: string[] = [];
 const previews = new PreviewManager(() => mainWindow, () => [prototypesRoot, exporter.draftsRoot(), documents.root()]);
 (globalThis as { __synapsePreviews?: PreviewManager }).__synapsePreviews = previews;
 
@@ -133,6 +143,76 @@ function registerIpc(): void {
   ipcMain.handle('documents:list', (event) => (trusted(event), documents.list()));
   ipcMain.handle('documents:remove', (event, id: string) => (trusted(event), documents.remove(String(id))));
 
+  // Recording: arm exact previews, transcode in the user's ffmpeg, save where the user chooses.
+  const saveRecording = async (source: string, name: string) => {
+    if (!mainWindow) return null;
+    const target = process.env.SYNAPSE_TEST_SAVE_PATH
+      ? { canceled: false, filePath: process.env.SYNAPSE_TEST_SAVE_PATH }
+      : await dialog.showSaveDialog(mainWindow, { defaultPath: `${String(name).replace(/[^\p{L}\p{N}._-]+/gu, '-').slice(0, 80) || 'recording'}.mp4`, filters: [{ name: 'MP4', extensions: ['mp4'] }] });
+    if (target.canceled || !target.filePath) return null;
+    copyFileSync(source, target.filePath);
+    recorder.discard(source);
+    return target.filePath;
+  };
+  ipcMain.handle('recorder:ffmpeg', async (event) => (trusted(event), Boolean(await recorder.findFfmpeg())));
+  ipcMain.handle('recorder:arm', (event, ids: string[]) => {
+    trusted(event);
+    captureQueue = (ids ?? []).map(String).filter((id) => previews.webContents(id));
+    return captureQueue.length;
+  });
+  ipcMain.handle('recorder:disarm', (event) => (trusted(event), (captureQueue = []), null));
+  ipcMain.handle('recorder:exportWeb', async (event, webm: ArrayBuffer, trim: TrimRange, name: string) => {
+    trusted(event);
+    const mp4 = await recorder.transcodeWeb(Buffer.from(webm), trim ?? {});
+    const saved = await saveRecording(mp4, name);
+    if (!saved) recorder.discard(mp4);
+    return saved;
+  });
+  ipcMain.handle('recorder:indicators', (event, id: string, on: boolean) => {
+    trusted(event);
+    const wc = previews.webContents(String(id));
+    // A visual-only overlay in the preview page while recording; removed afterwards. App files are untouched.
+    return wc?.executeJavaScript(on ? TOUCH_INDICATORS_ON : TOUCH_INDICATORS_OFF).catch(() => undefined);
+  });
+  ipcMain.handle('recorder:devices', async (event) => (trusted(event), recorder.listDevices()));
+  ipcMain.handle('recorder:openSimulator', (event, udid: string) => {
+    trusted(event);
+    execFile('/usr/bin/open', ['-a', 'Simulator', '--args', '-CurrentDeviceUDID', String(udid)]);
+  });
+  ipcMain.handle('recorder:deviceStart', (event, target: DeviceTarget) => (trusted(event), recorder.startDevice(target)));
+  ipcMain.handle('recorder:devicePause', (event, id: string) => (trusted(event), recorder.pauseDevice(String(id))));
+  ipcMain.handle('recorder:deviceResume', (event, id: string) => (trusted(event), recorder.resumeDevice(String(id))));
+  ipcMain.handle('recorder:deviceFinish', async (event, id: string, trim: TrimRange) => {
+    trusted(event);
+    const path = await recorder.finishDevice(String(id), trim ?? {});
+    return { path, bytes: readFileSync(path).buffer };
+  });
+  ipcMain.handle('recorder:deviceSave', async (event, id: string, path: string, name: string) => {
+    trusted(event);
+    const saved = await saveRecording(String(path), name);
+    if (saved) recorder.discardDevice(String(id));
+    return saved;
+  });
+  ipcMain.handle('recorder:deviceDiscard', (event, id: string) => (trusted(event), recorder.discardDevice(String(id))));
+
+  // Real simulators and emulators: listed from the SDKs, booted only on request, shown live in the app.
+  const findDevice = async (id: string) => {
+    const device = (await deviceHub.list()).find((d) => d.id === String(id) || d.avd === String(id));
+    if (!device) throw new Error('device_not_found');
+    return device;
+  };
+  ipcMain.handle('devices:list', async (event) => (trusted(event), deviceHub.list()));
+  ipcMain.handle('devices:boot', async (event, id: string, window: boolean) => (trusted(event), deviceHub.boot(await findDevice(id), { window: Boolean(window) })));
+  ipcMain.handle('devices:shutdown', async (event, id: string) => (trusted(event), deviceHub.shutdown(await findDevice(id))));
+  ipcMain.handle('devices:window', async (event, id: string) => (trusted(event), deviceHub.openWindow(await findDevice(id))));
+  ipcMain.handle('devices:frame', async (event, device: DeviceInfo) => {
+    trusted(event);
+    const frame = await deviceHub.frame(device);
+    return frame ? `data:${frame.mime};base64,${frame.data.toString('base64')}` : null;
+  });
+  ipcMain.handle('devices:input', async (event, device: DeviceInfo, input: DeviceInput) => (trusted(event), deviceHub.input(device, input)));
+  ipcMain.handle('devices:locale', async (event, device: DeviceInfo, locale: string) => (trusted(event), deviceHub.setLocale(device, String(locale))));
+
   // Memory backup: saved where the user chooses; nothing else is written.
   ipcMain.handle('app:exportMemory', async (event) => {
     if (!isTrustedSender(event) || !mainWindow) throw new Error('Untrusted sender');
@@ -178,7 +258,13 @@ function createWindow(): BrowserWindow {
       spellcheck: false,
     },
   });
-  win.once('ready-to-show', () => win.show());
+  if (process.env.SYNAPSE_TEST_QUIET === '1') {
+    // Automated tests: the window renders normally but is invisible and never takes focus,
+    // so test runs do not flash windows on the developer's screen.
+    win.setOpacity(0);
+    win.setIgnoreMouseEvents(true);
+    win.once('ready-to-show', () => win.showInactive());
+  } else win.once('ready-to-show', () => win.show());
   if (devServerUrl) void win.loadURL(devServerUrl);
   else void win.loadFile(join(import.meta.dirname, '../renderer/index.html'));
   win.on('closed', () => {
@@ -188,7 +274,18 @@ function createWindow(): BrowserWindow {
 }
 
 app.whenReady().then(async () => {
-  applySecurityBaseline(devServerUrl, (contents) => previews.owns(contents));
+  applySecurityBaseline(
+    devServerUrl,
+    (contents) => previews.owns(contents),
+    (contents, permission) => captureQueue.length > 0 && contents === mainWindow?.webContents && ['media', 'display-capture'].includes(permission),
+  );
+  // Only an armed preview's own frame can be captured; there is no path to the screen or other windows.
+  session.defaultSession.setDisplayMediaRequestHandler((request, callback) => {
+    const id = captureQueue.shift();
+    const frame = id ? previews.webContents(id)?.mainFrame : undefined;
+    if (!frame || request.frame?.top !== mainWindow?.webContents.mainFrame) return callback({});
+    callback({ video: frame });
+  });
   core = await startCore({
     dbPath: join(app.getPath('userData'), 'synapse.db'),
     onEvent: (event) => mainWindow?.webContents.send('core:event', event),
@@ -196,6 +293,7 @@ app.whenReady().then(async () => {
   registerIpc();
   prototypesRoot = await core.request('prototypes.root', undefined);
   exporter.cleanup();
+  recorder.cleanup();
   applyPreferences(await core.request('prefs.get', undefined));
   refreshMenu();
   mainWindow = createWindow();
@@ -209,7 +307,45 @@ app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit();
 });
 
+let quitting = false;
+app.on('before-quit', (event) => {
+  // Devices Synapse booted (often headless) are shut down with it; devices the user started stay running.
+  if (quitting) return;
+  quitting = true;
+  event.preventDefault();
+  void deviceHub
+    .shutdownAllStarted()
+    .catch(() => undefined)
+    .finally(() => {
+      deviceHub.dispose();
+      app.quit();
+    });
+});
+
 app.on('will-quit', () => {
   previews.closeAll();
   core?.stop();
 });
+
+const TOUCH_INDICATORS_ON = `(() => {
+  if (window.__synapseTouches) return;
+  const layer = document.createElement('div');
+  layer.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:2147483647';
+  document.documentElement.appendChild(layer);
+  const show = (e) => {
+    const dot = document.createElement('div');
+    dot.style.cssText = 'position:fixed;width:34px;height:34px;margin:-17px 0 0 -17px;border-radius:50%;background:rgba(59,91,219,.35);border:2px solid rgba(59,91,219,.9);transition:opacity .45s,transform .45s;left:' + e.clientX + 'px;top:' + e.clientY + 'px';
+    layer.appendChild(dot);
+    requestAnimationFrame(() => { dot.style.opacity = '0'; dot.style.transform = 'scale(1.6)'; });
+    setTimeout(() => dot.remove(), 500);
+  };
+  window.addEventListener('pointerdown', show, true);
+  window.__synapseTouches = { layer, show };
+})()`;
+const TOUCH_INDICATORS_OFF = `(() => {
+  const t = window.__synapseTouches;
+  if (!t) return;
+  window.removeEventListener('pointerdown', t.show, true);
+  t.layer.remove();
+  delete window.__synapseTouches;
+})()`;

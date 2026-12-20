@@ -39,7 +39,7 @@ test('dev server preview: device, locale, theme, side by side, isolation and scr
   const shot = join(userData, 'shot.png');
   const app = await electron.launch({
     args: ['.'],
-    env: { PATH: process.env.PATH ?? '', HOME: process.env.HOME ?? '', SYNAPSE_USER_DATA: userData, SYNAPSE_TEST_PATH: fakes.path, SYNAPSE_TEST_PICK_FOLDER: repo, SYNAPSE_TEST_SAVE_PATH: shot },
+    env: { PATH: process.env.PATH ?? '', HOME: process.env.HOME ?? '', SYNAPSE_USER_DATA: userData, SYNAPSE_TEST_QUIET: '1', SYNAPSE_TEST_PATH: fakes.path, SYNAPSE_TEST_PICK_FOLDER: repo, SYNAPSE_TEST_SAVE_PATH: shot },
   });
   const page = await app.firstWindow();
   await page.setViewportSize({ width: 1440, height: 900 });
@@ -103,7 +103,7 @@ test('three prototypes: packet, generate, compare, note, combine into D, choose 
     },
     codex: { writeFile: 'index.html', writeContent: page('C', '#f3e8ff') },
   });
-  const app = await electron.launch({ args: ['.'], env: { PATH: process.env.PATH ?? '', HOME: process.env.HOME ?? '', SYNAPSE_USER_DATA: userData, SYNAPSE_TEST_PATH: fakes.path } });
+  const app = await electron.launch({ args: ['.'], env: { PATH: process.env.PATH ?? '', HOME: process.env.HOME ?? '', SYNAPSE_USER_DATA: userData, SYNAPSE_TEST_QUIET: '1', SYNAPSE_TEST_PATH: fakes.path } });
   const p = await app.firstWindow();
   await p.setViewportSize({ width: 1440, height: 900 });
   await p.getByRole('button', { name: /^Türkçe/ }).click();

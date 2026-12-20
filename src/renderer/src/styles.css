@@ -814,3 +814,18 @@ select {
 .png-editor { max-width: 100%; max-height: 70vh; align-self: start; border: 1px solid var(--border); border-radius: var(--radius-md); cursor: crosshair; touch-action: none; }
 body.presenting .topbar, body.presenting .pane:not(.pane--center), body.presenting .resize-handle, body.presenting .tabs, body.presenting .composer, body.presenting .terminal, body.presenting .preview-view__sources { display: none !important; }
 body.presenting .preview-view { grid-template-columns: 1fr; }
+
+/* ---- M6: recording ----------------------------------------------------------------------- */
+.recorder { display: inline-flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
+.recorder--armed, .recorder--live { padding: var(--space-1) var(--space-2); border-radius: var(--radius-md); background: var(--error-bg); color: var(--error-text); }
+.recorder--review { display: grid; width: 100%; padding: var(--space-2); border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--bg-raised); }
+.rec-dot { width: 10px; height: 10px; border-radius: 50%; background: #e03131; animation: blink 1s steps(2) infinite; }
+.rec-dot--paused { animation: none; background: var(--text-faint); }
+@keyframes blink { 50% { opacity: 0.2; } }
+:root[data-motion='reduce'] .rec-dot { animation: none; }
+.rec-video { max-width: 100%; max-height: 50vh; border-radius: var(--radius-md); background: #000; }
+.preview-grid--armed .preview-pane { outline: 3px solid #e03131; outline-offset: 3px; }
+.device-screen { display: flex; flex-direction: column; gap: var(--space-2); min-height: 0; flex: 1; }
+.device-screen__frame { flex: 1; min-height: 0; overflow: hidden; display: grid; place-items: center; padding: var(--space-3); border-radius: var(--radius-lg); background: var(--bg-panel); }
+.device-screen__img { max-height: calc(100vh - 380px); max-width: 100%; border-radius: 28px; box-shadow: 0 0 0 10px #1b1c20, var(--shadow); user-select: none; }
+.device-screen__img--input { cursor: pointer; touch-action: none; }

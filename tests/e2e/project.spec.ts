@@ -21,7 +21,7 @@ test('index, search, memory and workstreams', async () => {
   const backup = join(userData, 'memory-backup.json');
   const app = await electron.launch({
     args: ['.'],
-    env: { PATH: process.env.PATH ?? '', HOME: process.env.HOME ?? '', SYNAPSE_USER_DATA: userData, SYNAPSE_TEST_PATH: fakes.path, SYNAPSE_TEST_PICK_FOLDER: repo, SYNAPSE_TEST_SAVE_PATH: backup },
+    env: { PATH: process.env.PATH ?? '', HOME: process.env.HOME ?? '', SYNAPSE_USER_DATA: userData, SYNAPSE_TEST_QUIET: '1', SYNAPSE_TEST_PATH: fakes.path, SYNAPSE_TEST_PICK_FOLDER: repo, SYNAPSE_TEST_SAVE_PATH: backup },
   });
   const page = await app.firstWindow();
   await page.setViewportSize({ width: 1440, height: 900 });

@@ -22,9 +22,10 @@ const EXTRA_DIRS = () => {
 let cachedPath: Promise<string> | undefined;
 
 /** PATH from the user's login shell, plus common install locations. Never includes the parent's other variables. */
-export function resolveLoginPath(): Promise<string> {
-  // Tests pin the PATH to fake CLIs so they can never reach a real agent or spend usage.
-  if (process.env.SYNAPSE_TEST_PATH) return Promise.resolve(process.env.SYNAPSE_TEST_PATH);
+export function resolveLoginPath(options: { tools?: boolean } = {}): Promise<string> {
+  // Tests pin the agents' PATH to fake CLIs so they can never reach a real agent or spend usage.
+  // Media and device tools (ffmpeg, adb, xcrun) are not agents and use the real PATH.
+  if (process.env.SYNAPSE_TEST_PATH && !options.tools) return Promise.resolve(process.env.SYNAPSE_TEST_PATH);
   cachedPath ??= (async () => {
     const shell = process.env.SHELL || '/bin/zsh';
     const { stdout, code } = await run(

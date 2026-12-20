@@ -3,6 +3,7 @@ import type { DocumentEntry } from '@shared/preview';
 import { DEVICES } from '@shared/preview';
 import { useI18n } from '../i18n';
 import { PreviewPane } from './PreviewPane';
+import { RecorderPanel } from './RecorderPanel';
 
 /** Plans, reports, guides, PDFs and Markdown at phone, tablet and desktop widths, with a presentation mode. */
 export function DocumentsView() {
@@ -13,6 +14,7 @@ export function DocumentsView() {
   const [landscape, setLandscape] = useState(false);
   const [presenting, setPresenting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [armed, setArmed] = useState(false);
 
   useEffect(() => {
     void window.synapse.documents.list().then((list) => {
@@ -99,9 +101,10 @@ export function DocumentsView() {
               >
                 {t('doc.remove')}
               </button>
+              <RecorderPanel paneIds={[`doc-${doc.id}`]} name={doc.name} onArmedChange={setArmed} />
             </div>
             <p className="hint">{t('doc.pinch')}</p>
-            <div className="preview-grid">
+            <div className={`preview-grid ${armed ? 'preview-grid--armed' : ''}`}>
               <PreviewPane key={doc.id} id={`doc-${doc.id}`} spec={{ url: encodeURI(`file://${doc.path}`), device, landscape, locale, colorScheme: 'light' }} reloadToken={0} label={doc.name} />
             </div>
           </>

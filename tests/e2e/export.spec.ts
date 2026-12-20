@@ -38,7 +38,7 @@ test('acceptance: export only concepts A and C as an English PDF with no notes, 
     claude: { variantWrites: { A: [{ path: 'index.html', content: page('A', '#ffe8d6') }], B: [{ path: 'index.html', content: page('B', '#e0f0ff') }], C: [{ path: 'index.html', content: page('C', '#f3e8ff') }] } },
   });
   const out = join(userData, 'konseptler.pdf');
-  const app = await electron.launch({ args: ['.'], env: { PATH: process.env.PATH ?? '', HOME: process.env.HOME ?? '', SYNAPSE_USER_DATA: userData, SYNAPSE_TEST_PATH: fakes.path, SYNAPSE_TEST_SAVE_PATH: out } });
+  const app = await electron.launch({ args: ['.'], env: { PATH: process.env.PATH ?? '', HOME: process.env.HOME ?? '', SYNAPSE_USER_DATA: userData, SYNAPSE_TEST_QUIET: '1', SYNAPSE_TEST_PATH: fakes.path, SYNAPSE_TEST_SAVE_PATH: out } });
   const p = await app.firstWindow();
   await p.setViewportSize({ width: 1440, height: 900 });
   await makeConcepts(p);
@@ -105,7 +105,7 @@ test('offline HTML demo, PNG with crop and redaction, and document preview', asy
   const md = join(userData, 'rehber.md');
   writeFileSync(md, '# Kullanım rehberi\n\n| Adım | Açıklama |\n|---|---|\n| 1 | Uygulamayı aç |\n\n- Türkçe karakterler: ğüşıöç İĞÜŞÖÇ\n');
   const htmlOut = join(userData, 'demo.html');
-  const app = await electron.launch({ args: ['.'], env: { PATH: process.env.PATH ?? '', HOME: process.env.HOME ?? '', SYNAPSE_USER_DATA: userData, SYNAPSE_TEST_PATH: fakes.path, SYNAPSE_TEST_SAVE_PATH: htmlOut, SYNAPSE_TEST_PICK_DOCUMENT: md } });
+  const app = await electron.launch({ args: ['.'], env: { PATH: process.env.PATH ?? '', HOME: process.env.HOME ?? '', SYNAPSE_USER_DATA: userData, SYNAPSE_TEST_QUIET: '1', SYNAPSE_TEST_PATH: fakes.path, SYNAPSE_TEST_SAVE_PATH: htmlOut, SYNAPSE_TEST_PICK_DOCUMENT: md } });
   const p = await app.firstWindow();
   await p.setViewportSize({ width: 1440, height: 900 });
   await makeConcepts(p);
