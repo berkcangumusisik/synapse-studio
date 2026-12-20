@@ -18,3 +18,18 @@ describe('office desks follow real events only', () => {
     expect(deriveDesks([task('a', 'awaiting_approval')], {})[2]!.activity).toBe('waiting');
   });
 });
+
+describe('office floor', () => {
+  it('moves people according to real task states', async () => {
+    const { deriveScene } = await import('../../src/renderer/src/office');
+    const at = (tasks: Task[], latest: Record<string, TaskEvent> = {}) => deriveScene(tasks, latest, 0).map((p) => `${p.id}:${p.spot}`);
+    expect(at([])).toEqual(['claude:lounge1', 'codex:lounge2', 'synapse:lounge3']);
+    expect(at([task('a', 'implementing')])).toContain('claude:claudeDesk');
+    expect(at([task('a', 'reviewing')])).toContain('codex:codexDesk');
+    expect(at([task('a', 'fixing')])).toEqual(['claude:claudeDesk', 'codex:visitClaude', 'synapse:lounge3']);
+    expect(at([task('a', 'fixing', 'cross-swap')])).toEqual(['claude:visitCodex', 'codex:codexDesk', 'synapse:lounge3']);
+    expect(at([task('a', 'planning', 'consensus')])).toEqual(['claude:meetingLeft', 'codex:meetingRight', 'synapse:lounge3']);
+    expect(at([task('a', 'testing')])).toContain('synapse:bench');
+    expect(at([task('a', 'awaiting_approval')])).toContain('synapse:visitUser');
+  });
+});

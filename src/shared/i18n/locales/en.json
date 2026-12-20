@@ -536,5 +536,9 @@
   "storage.preview": "Preview cleanup",
   "storage.confirmTitle": "Cleanup",
   "storage.confirm": "{count} files ({size}) will be deleted. Only the app's own folders:",
-  "storage.clean": "Delete"
+  "storage.clean": "Delete",
+  "office.you": "You",
+  "office.meeting": "Meeting",
+  "office.bench": "Test bench",
+  "office.lounge": "Lounge"
 }

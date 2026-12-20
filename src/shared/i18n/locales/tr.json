@@ -536,5 +536,9 @@
   "storage.preview": "Temizliği önizle",
   "storage.confirmTitle": "Temizlik",
   "storage.confirm": "{count} dosya ({size}) silinecek. Yalnızca uygulamanın kendi klasörleri:",
-  "storage.clean": "Sil"
+  "storage.clean": "Sil",
+  "office.you": "Siz",
+  "office.meeting": "Toplantı",
+  "office.bench": "Test tezgâhı",
+  "office.lounge": "Kahve köşesi"
 }
