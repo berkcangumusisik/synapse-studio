@@ -6,7 +6,9 @@ import { createTranslator, LOCALE_NAMES } from '@shared/i18n';
 /** Shown once, before any setup, while no interface language has been chosen. Fully bilingual. */
 export function FirstLaunch({ onChoose }: { onChoose: (locale: Locale) => void }) {
   const first = useRef<HTMLButtonElement>(null);
-  useEffect(() => first.current?.focus(), []);
+  useEffect(() => {
+    first.current?.focus();
+  }, []);
   const tr = createTranslator('tr');
   const en = createTranslator('en');
 

@@ -1,0 +1,142 @@
+// Renderer-side state for agents, repositories, tasks and their live events.
+// Loaded once; afterwards it only follows core events. A language switch never reloads anything.
+import { useCallback, useEffect, useState } from 'react';
+import type { AgentsSnapshot, CoreEventMessage, ResponseLanguage } from '@shared/types';
+import type { AgentStatus, ProviderLimits } from '@shared/agents';
+import type { Repository, Task, TaskEvent } from '@shared/tasks';
+
+const MAX_TERMINAL = 200_000;
+
+export interface Studio {
+  agents: AgentsSnapshot | null;
+  checkingAgents: boolean;
+  repos: Repository[];
+  tasks: Task[];
+  selectedTask: Task | null;
+  events: TaskEvent[];
+  terminal: string;
+  error: string | null;
+  clearError(): void;
+  selectTask(id: string | null): void;
+  refreshAgents(): Promise<void>;
+  connectRepo(): Promise<void>;
+  updateRepo(id: string, patch: { testCommand?: string | null }): Promise<void>;
+  removeRepo(id: string): Promise<void>;
+  createTask(prompt: string, repoIds: string[], responseLanguage: ResponseLanguage): Promise<boolean>;
+  act(action: 'startPlanning' | 'planOnly' | 'approve' | 'cancel' | 'acceptFindings', taskId: string): Promise<void>;
+  revise(taskId: string, feedback: string): Promise<boolean>;
+}
+
+export function useStudio(): Studio {
+  const api = window.synapse;
+  const [agents, setAgents] = useState<AgentsSnapshot | null>(null);
+  const [checkingAgents, setChecking] = useState(false);
+  const [repos, setRepos] = useState<Repository[]>([]);
+  const [tasks, setTasks] = useState<Task[]>([]);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [events, setEvents] = useState<Record<string, TaskEvent[]>>({});
+  const [terminal, setTerminal] = useState<Record<string, string>>({});
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    void api.request('agents.status', undefined).then(setAgents);
+    void api.request('repos.list', undefined).then(setRepos);
+    void api.request('tasks.list', undefined).then(setTasks);
+    return api.onCoreEvent((event: CoreEventMessage) => {
+      switch (event.topic) {
+        case 'agents':
+          setAgents((prev) => ({ agents: event.payload as AgentStatus[], limits: prev?.limits ?? {} }));
+          break;
+        case 'limits':
+          setAgents((prev) => ({ agents: prev?.agents ?? [], limits: event.payload as AgentsSnapshot['limits'] }));
+          break;
+        case 'task': {
+          const task = event.payload as Task;
+          setTasks((prev) => [task, ...prev.filter((t) => t.id !== task.id)].sort((a, b) => b.createdAt.localeCompare(a.createdAt)));
+          break;
+        }
+        case 'task_event': {
+          const ev = event.payload as TaskEvent;
+          if (!ev?.taskId) break;
+          setEvents((prev) => (prev[ev.taskId] ? { ...prev, [ev.taskId]: prev[ev.taskId]!.some((e) => e.id === ev.id) ? prev[ev.taskId]! : [...prev[ev.taskId]!, ev] } : prev));
+          break;
+        }
+        case 'terminal': {
+          const { taskId, chunk } = event.payload as { taskId: string; chunk: string };
+          setTerminal((prev) => ({ ...prev, [taskId]: ((prev[taskId] ?? '') + chunk).slice(-MAX_TERMINAL) }));
+          break;
+        }
+      }
+    });
+  }, [api]);
+
+  const guard = useCallback(async <T,>(fn: () => Promise<T>): Promise<T | undefined> => {
+    try {
+      setError(null);
+      return await fn();
+    } catch (err) {
+      setError(err instanceof Error ? err.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') : String(err));
+      return undefined;
+    }
+  }, []);
+
+  const selectTask = useCallback(
+    (id: string | null) => {
+      setSelectedId(id);
+      if (id && !events[id]) void api.request('tasks.events', { taskId: id }).then((list) => setEvents((prev) => ({ ...prev, [id]: list })));
+    },
+    [api, events],
+  );
+
+  return {
+    agents,
+    checkingAgents,
+    repos,
+    tasks,
+    selectedTask: tasks.find((t) => t.id === selectedId) ?? null,
+    events: selectedId ? (events[selectedId] ?? []) : [],
+    terminal: selectedId ? (terminal[selectedId] ?? '') : '',
+    error,
+    clearError: () => setError(null),
+    selectTask,
+    async refreshAgents() {
+      setChecking(true);
+      await guard(async () => setAgents(await api.request('agents.refresh', undefined)));
+      setChecking(false);
+    },
+    async connectRepo() {
+      const repo = await guard(() => api.pickRepository());
+      if (repo) setRepos((prev) => [...prev.filter((r) => r.id !== repo.id), repo]);
+    },
+    async updateRepo(id, patch) {
+      const repo = await guard(() => api.request('repos.update', { id, ...patch }));
+      if (repo) setRepos((prev) => prev.map((r) => (r.id === id ? repo : r)));
+    },
+    async removeRepo(id) {
+      await guard(() => api.request('repos.remove', { id }));
+      setRepos((prev) => prev.filter((r) => r.id !== id));
+    },
+    async createTask(prompt, repoIds, responseLanguage) {
+      const task = await guard(() => api.request('tasks.create', { prompt, repoIds, responseLanguage }));
+      if (!task) return false;
+      setTasks((prev) => [task, ...prev.filter((t) => t.id !== task.id)]);
+      setSelectedId(task.id);
+      setEvents((prev) => ({ ...prev, [task.id]: prev[task.id] ?? [] }));
+      void api.request('tasks.events', { taskId: task.id }).then((list) => setEvents((prev) => ({ ...prev, [task.id]: mergeEvents(prev[task.id] ?? [], list) })));
+      return true;
+    },
+    async act(action, taskId) {
+      await guard(() => api.request(`tasks.${action}`, { taskId }));
+    },
+    async revise(taskId, feedback) {
+      return (await guard(() => api.request('tasks.revise', { taskId, feedback }))) !== undefined;
+    },
+  };
+}
+
+function mergeEvents(a: TaskEvent[], b: TaskEvent[]): TaskEvent[] {
+  const byId = new Map([...a, ...b].map((e) => [e.id, e]));
+  return [...byId.values()].sort((x, y) => x.id - y.id);
+}
+
+export type { ProviderLimits };

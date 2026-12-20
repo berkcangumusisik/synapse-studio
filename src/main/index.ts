@@ -1,5 +1,5 @@
 // Main process: window, native menu, security baseline and the IPC broker between renderer and core.
-import { app, BrowserWindow, ipcMain, Menu, nativeTheme, type IpcMainInvokeEvent } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, type IpcMainInvokeEvent } from 'electron';
 import { join } from 'node:path';
 import type { CoreMethod, Locale, Preferences } from '@shared/types';
 import { isCoreMethod } from '@shared/types';
@@ -13,7 +13,7 @@ if (process.env.SYNAPSE_USER_DATA) app.setPath('userData', process.env.SYNAPSE_U
 
 const devServerUrl = process.env.ELECTRON_RENDERER_URL;
 const isDev = Boolean(devServerUrl);
-const e2e = process.env.SYNAPSE_E2E_FIXTURES === '1';
+
 
 /** Inspectable from end-to-end tests: which core methods the renderer asked for, in order. */
 const requestLog: string[] = [];
@@ -65,6 +65,18 @@ function registerIpc(): void {
     if (method === 'prefs.set') return setPreferences((params ?? {}) as Partial<Preferences>);
     return core!.request(method as CoreMethod, params as never);
   });
+
+  // Adding a repository always goes through the native folder picker; the renderer cannot name a path.
+  ipcMain.handle('app:pickRepository', async (event) => {
+    if (!isTrustedSender(event) || !mainWindow) throw new Error('Untrusted sender');
+    const testPick = process.env.SYNAPSE_TEST_PICK_FOLDER;
+    const picked = testPick
+      ? { canceled: false, filePaths: [testPick] }
+      : await dialog.showOpenDialog(mainWindow, { properties: ['openDirectory'] });
+    if (picked.canceled || !picked.filePaths[0]) return null;
+    requestLog.push('repos.add');
+    return core!.request('repos.add', { path: picked.filePaths[0] });
+  });
 }
 
 function createWindow(): BrowserWindow {
@@ -98,7 +110,10 @@ function createWindow(): BrowserWindow {
 
 app.whenReady().then(async () => {
   applySecurityBaseline(devServerUrl);
-  core = await startCore({ dbPath: join(app.getPath('userData'), 'synapse.db'), fixtures: e2e });
+  core = await startCore({
+    dbPath: join(app.getPath('userData'), 'synapse.db'),
+    onEvent: (event) => mainWindow?.webContents.send('core:event', event),
+  });
   registerIpc();
   applyPreferences(await core.request('prefs.get', undefined));
   refreshMenu();

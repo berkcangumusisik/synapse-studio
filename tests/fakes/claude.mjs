@@ -1,0 +1,94 @@
+#!/usr/bin/env node
+// Fake Claude Code CLI for tests. Speaks the same stream-json + stdio control protocol as the real CLI
+// (see spikes S1/S7), never contacts a model. Behaviour comes from fake-config.json next to this file.
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import { createInterface } from 'node:readline';
+
+const here = dirname(new URL(import.meta.url).pathname);
+const config = existsSync(join(here, 'fake-config.json')) ? JSON.parse(readFileSync(join(here, 'fake-config.json'), 'utf8')).claude ?? {} : {};
+const log = (entry) => appendFileSync(join(here, 'calls.log'), JSON.stringify({ agent: 'claude', ...entry }) + '\n');
+const args = process.argv.slice(2);
+
+if (args[0] === '--version') {
+  console.log('9.9.9 (Fake Claude Code)');
+  process.exit(0);
+}
+if (args[0] === 'auth' && args[1] === 'status') {
+  console.log(JSON.stringify(config.authStatus ?? { loggedIn: true, authMethod: 'claude.ai', apiProvider: 'firstParty', subscriptionType: 'max' }));
+  process.exit(0);
+}
+
+const mode = args[args.indexOf('--permission-mode') + 1];
+const resume = args.includes('--resume') ? args[args.indexOf('--resume') + 1] : null;
+log({ kind: 'spawn', mode, resume, args, cwd: process.cwd(), envKeys: Object.keys(process.env).sort() });
+
+const out = (o) => process.stdout.write(JSON.stringify(o) + '\n');
+const pending = new Map();
+let nextId = 1;
+const control = (request) =>
+  new Promise((res) => {
+    const id = `fake-${nextId++}`;
+    pending.set(id, res);
+    out({ type: 'control_request', request_id: id, request });
+  });
+const sessionId = resume ?? 'fake-session-1';
+let turn = 0;
+
+async function handleTurn(text) {
+  turn++;
+  log({ kind: 'turn', mode, turn, text });
+  out({ type: 'system', subtype: 'init', session_id: sessionId, model: 'fake-model', permissionMode: mode, apiKeySource: config.apiKeySource ?? 'none' });
+  if (config.rateLimit) out({ type: 'rate_limit_event', rate_limit_info: config.rateLimit, session_id: sessionId });
+  if (config.hangAfterInit) return; // lets tests stop the session from the outside
+  const denials = [];
+  if (mode === 'plan') {
+    out({ type: 'assistant', message: { content: [{ type: 'text', text: config.planIntro ?? 'Planı hazırlıyorum.' }] } });
+    // A write attempt during planning must be refused by Synapse.
+    const hook = await control({ subtype: 'hook_callback', callback_id: 'synapse-scope', input: { hook_event_name: 'PreToolUse', tool_name: 'Write', tool_input: { file_path: resolve(process.cwd(), 'PLAN_WRITE.txt'), content: 'x' } } });
+    const decision = hook?.hookSpecificOutput?.permissionDecision;
+    log({ kind: 'hook', tool: 'Write', phase: 'plan', decision });
+    if (decision === 'allow') writeFileSync(resolve(process.cwd(), 'PLAN_WRITE.txt'), 'x');
+    else denials.push({ tool_name: 'Write' });
+    const exit = await control({ subtype: 'can_use_tool', tool_name: 'ExitPlanMode', input: { plan: config.plan ?? '1. Değişiklik yap\n2. Test et' } });
+    log({ kind: 'exit_plan', behavior: exit?.behavior });
+  } else {
+    const isFix = text.includes('reviewer found');
+    const writes = (isFix ? config.fixWrites : config.writes) ?? [];
+    for (const w of [...writes, ...(isFix ? [] : config.forbiddenWrites ?? [])]) {
+      const path = w.path.startsWith('/') ? w.path : resolve(process.cwd(), w.path);
+      const hook = await control({ subtype: 'hook_callback', callback_id: 'synapse-scope', input: { hook_event_name: 'PreToolUse', tool_name: 'Write', tool_input: { file_path: path, content: w.content } } });
+      const decision = hook?.hookSpecificOutput?.permissionDecision;
+      log({ kind: 'hook', tool: 'Write', path, decision });
+      if (decision === 'allow') {
+        mkdirSync(dirname(path), { recursive: true });
+        writeFileSync(path, w.content);
+      } else denials.push({ tool_name: 'Write', tool_input: { file_path: path } });
+    }
+    const bash = await control({ subtype: 'hook_callback', callback_id: 'synapse-scope', input: { hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'rm -rf /' } } });
+    log({ kind: 'hook', tool: 'Bash', decision: bash?.hookSpecificOutput?.permissionDecision });
+    out({ type: 'assistant', message: { content: [{ type: 'text', text: config.doneText ?? 'Değişiklikleri yaptım.' }] } });
+  }
+  out({ type: 'result', subtype: 'success', is_error: false, result: config.resultText ?? 'ok', session_id: sessionId, usage: { input_tokens: 10, output_tokens: 20, cache_read_input_tokens: 30, cache_creation_input_tokens: 0 }, permission_denials: denials });
+}
+
+createInterface({ input: process.stdin }).on('line', (line) => {
+  let m;
+  try {
+    m = JSON.parse(line);
+  } catch {
+    return;
+  }
+  if (m.type === 'control_request' && m.request?.subtype === 'initialize') {
+    log({ kind: 'initialize', hooks: m.request.hooks });
+    out({ type: 'control_response', response: { subtype: 'success', request_id: m.request_id, response: {} } });
+  } else if (m.type === 'control_response') {
+    const res = pending.get(m.response?.request_id);
+    pending.delete(m.response?.request_id);
+    res?.(m.response?.response);
+  } else if (m.type === 'user') {
+    const text = m.message?.content?.map((c) => c.text).join('\n') ?? '';
+    void handleTurn(text);
+  }
+});
+process.stdin.on('end', () => setTimeout(() => process.exit(0), 20));

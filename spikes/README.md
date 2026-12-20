@@ -14,6 +14,7 @@ Electron 45.8.2, Xcode simctl (iOS 26.4 simulator), Android emulator (Pixel_7 AV
 | S4 | Can iOS Simulator recording support pause/resume? | **Verified via segments** |
 | S5 | Can the Android emulator be recorded to H.264 MP4 with pause/resume? | **Partially verified** (recording works; pause/join not proven) |
 | S6 | Can a `PreToolUse` hook confine Claude's writes to a task's file scope? | **Verified** (Write tool only) |
+| S7 | Can Claude's permissions and hooks be answered over its own stdio, even against hostile project settings? | **Verified** |
 
 ## S1: Claude Code headless (`s1-claude/`)
 
@@ -45,6 +46,26 @@ Implications:
   in through the official CLI. Synapse never handles credentials.
 - Not covered: writes through `Bash` (shell redirection). Bash was not pre-allowed, so it would go
   to the permission tool, which has no file path for a shell command. Same gap as Codex commands.
+
+## S7: Claude stdio control protocol (`s7-claude-stdio/`)
+
+Flags: `--permission-prompts host --permission-prompt-tool stdio --setting-sources project --strict-mcp-config`.
+The driver sends an SDK-style `control_request` `initialize` registering a `PreToolUse` hook callback,
+then answers `hook_callback` and `can_use_tool` requests on stdin. No MCP server or hook script needed.
+
+The sandbox contained a hostile `.claude/settings.json` that pre-allowed Write, Edit and Bash and set
+`bypassPermissions`. Observed:
+- The CLI ignored those allow rules because the folder was not trusted (stderr says so). In a repository
+  the user has trusted interactively, they would apply, so the hook must decide every write.
+- Hook `allow` → `allowed/a.txt` written. Hook `deny` → `forbidden/b.txt` not written. Bash
+  (`echo y > forbidden/c.txt`) denied by the hook → not written.
+- WebFetch reached the host as `can_use_tool` and was denied.
+- `rate_limit_event.rate_limit_info` carries `status`, `rateLimitType` (`five_hour`, `seven_day`, …,
+  `overage`), `utilization`, `resetsAt`, per-window `unifiedWindows`, plus `overageStatus` /
+  `isUsingOverage` (read from the CLI's schema). This allows a limits panel and a hard stop before
+  any paid overage.
+- Billing check: `claude auth status` → `authMethod: "claude.ai"`, `subscriptionType: "max"`;
+  `system:init` → `apiKeySource: "none"`.
 
 ## S2: Codex app-server (`s2-codex/`)
 

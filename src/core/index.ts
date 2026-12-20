@@ -1,32 +1,69 @@
-// Core utility process: owns the local database. It has no window and opens no network port.
-// The main process forwards allowlisted requests to it over Electron's parentPort.
-import type { CoreRequestMessage, CoreResponseMessage, CoreMethods, Preferences } from '@shared/types';
-import { isCoreMethod } from '@shared/types';
+// Core utility process: owns the local database, agent processes and git operations.
+// It has no window and opens no network port. The main process forwards allowlisted requests over parentPort.
+import { basename } from 'node:path';
+import type { AnyCoreMethods, CoreEventTopic, CoreRequestMessage, CoreResponseMessage, Preferences } from '@shared/types';
 import { Store } from './db';
+import { AgentManager } from './agents/manager';
+import { TaskEngine } from './tasks';
+import { createGit, currentBranch, detectTestCommand, repositoryRoot } from './git';
 
 const dbPath = process.env.SYNAPSE_DB_PATH;
 if (!dbPath) throw new Error('SYNAPSE_DB_PATH is required');
 
-const store = new Store(dbPath);
-if (process.env.SYNAPSE_E2E_FIXTURES === '1') store.seedFixtureTask();
+const port = process.parentPort;
+const emit = (topic: CoreEventTopic, payload: unknown) => port.postMessage({ kind: 'event', topic, payload });
 
-type Handler<M extends keyof CoreMethods> = (params: CoreMethods[M]['params']) => CoreMethods[M]['result'];
-const handlers: { [M in keyof CoreMethods]: Handler<M> } = {
+const store = new Store(dbPath);
+const agents = new AgentManager(store, emit);
+const git = createGit(() => agents.env());
+const engine = new TaskEngine(store, agents, git, emit, () => store.getPreferences().locale ?? 'en');
+engine.recoverAfterRestart();
+const ready = agents.refresh().catch(() => agents.list());
+
+type Handlers = { [M in keyof AnyCoreMethods]: (params: AnyCoreMethods[M]['params']) => AnyCoreMethods[M]['result'] | Promise<AnyCoreMethods[M]['result']> };
+
+const handlers: Handlers = {
   'prefs.get': () => store.getPreferences(),
   'prefs.set': (patch) => store.setPreferences(patch as Partial<Preferences>),
-  'tasks.list': () => store.listTasks(),
   'core.info': () => ({ sqliteVersion: store.sqliteVersion, schemaVersion: store.schemaVersion }),
+  'agents.status': async () => {
+    await ready;
+    return { agents: agents.list(), limits: agents.limits() };
+  },
+  'agents.refresh': async () => ({ agents: await agents.refresh(), limits: agents.limits() }),
+  'repos.list': () => store.listRepositories(),
+  'repos.add': async ({ path }) => {
+    const root = await repositoryRoot(git, path);
+    if (!root) throw new Error('not_a_repository');
+    const base = (await currentBranch(git, root)) ?? 'main';
+    return store.addRepository({ path: root, name: basename(root), baseBranch: base, testCommand: detectTestCommand(root) });
+  },
+  'repos.update': ({ id, ...patch }) => store.updateRepository(id, patch) ?? null,
+  'repos.remove': ({ id }) => {
+    store.removeRepository(id);
+    return null;
+  },
+  'tasks.list': () => store.listTasks(),
+  'tasks.events': ({ taskId }) => store.listEvents(taskId),
+  'tasks.create': (input) => engine.create(input),
+  'tasks.startPlanning': ({ taskId }) => (engine.startPlanning(taskId), null),
+  'tasks.revise': ({ taskId, feedback }) => (engine.revise(taskId, feedback), null),
+  'tasks.planOnly': ({ taskId }) => (engine.planOnly(taskId), null),
+  // Awaits preflight and branch setup only; implementation continues in the background.
+  'tasks.approve': async ({ taskId }) => (await engine.approve(taskId), null),
+  'tasks.cancel': ({ taskId }) => (engine.cancel(taskId), null),
+  'tasks.acceptFindings': ({ taskId }) => (engine.acceptFindings(taskId), null),
+  'tasks.diff': ({ taskId }) => engine.diffs(taskId),
 };
 
-const port = process.parentPort;
-port.on('message', (event: { data: CoreRequestMessage }) => {
+port.on('message', async (event: { data: CoreRequestMessage }) => {
   const msg = event.data;
   if (msg?.kind !== 'request') return;
   let reply: CoreResponseMessage;
   try {
-    if (!isCoreMethod(msg.method)) throw new Error(`Unknown method: ${String(msg.method)}`);
-    const handler = handlers[msg.method] as (p: unknown) => unknown;
-    reply = { kind: 'response', id: msg.id, ok: true, result: handler(msg.params) };
+    const handler = handlers[msg.method] as ((p: unknown) => unknown) | undefined;
+    if (!handler) throw new Error(`Unknown method: ${String(msg.method)}`);
+    reply = { kind: 'response', id: msg.id, ok: true, result: await handler(msg.params) };
   } catch (err) {
     reply = { kind: 'response', id: msg.id, ok: false, error: err instanceof Error ? err.message : String(err) };
   }

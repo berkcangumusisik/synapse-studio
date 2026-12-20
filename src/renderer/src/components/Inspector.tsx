@@ -1,17 +1,46 @@
-import type { TaskSummary } from '@shared/types';
+import type { AgentId, AgentStatus, LimitWindow, ProviderLimits } from '@shared/agents';
+import { LIMIT_STOP_PERCENT } from '@shared/agents';
+import type { MessageKey } from '@shared/i18n';
+import { formatNumber } from '@shared/i18n';
 import { useI18n } from '../i18n';
+import type { Studio } from '../studio';
+import { StateBadge } from './StateBadge';
 
-export function Inspector({ tasks }: { tasks: TaskSummary[] }) {
-  const { t, formatDate } = useI18n();
-  const pending = tasks.filter((task) => task.status === 'awaiting_approval');
+export function reasonText(t: ReturnType<typeof useI18n>['t'], reason: string): string {
+  const key = `reason.${reason}` as MessageKey;
+  const text = t(key);
+  return text === key ? t('reason.generic', { reason }) : text;
+}
+
+export function Inspector({ studio }: { studio: Studio }) {
+  const { t } = useI18n();
+  const pending = studio.tasks.filter((task) => task.state === 'awaiting_approval' || task.state === 'needs_decision');
+  const agents = studio.agents?.agents ?? [];
   return (
     <aside className="panel" aria-label={t('inspector.label')}>
       <section className="panel__section" aria-labelledby="insp-agents">
         <h2 id="insp-agents" className="panel__heading">
           {t('inspector.agents')}
+          <button type="button" className="button button--ghost button--small" onClick={() => void studio.refreshAgents()} disabled={studio.checkingAgents}>
+            {studio.checkingAgents ? t('agent.checking') : t('agent.refresh')}
+          </button>
         </h2>
-        <p className="empty">{t('inspector.agents.empty')}</p>
+        {agents.length === 0 && <p className="empty">{studio.agents ? t('inspector.agents.empty') : t('agent.checking')}</p>}
+        {agents.map((agent) => (
+          <AgentCard key={agent.id} agent={agent} />
+        ))}
       </section>
+
+      <section className="panel__section" aria-labelledby="insp-limits">
+        <h2 id="insp-limits" className="panel__heading">
+          {t('limits.title')}
+        </h2>
+        {(['claude', 'codex'] as AgentId[]).map((id) => (
+          <LimitsCard key={id} agent={id} limits={studio.agents?.limits[id]} />
+        ))}
+        <p className="hint">{t('limits.guard')}</p>
+      </section>
+
       <section className="panel__section" aria-labelledby="insp-approvals">
         <h2 id="insp-approvals" className="panel__heading">
           {t('inspector.approvals')}
@@ -21,13 +50,11 @@ export function Inspector({ tasks }: { tasks: TaskSummary[] }) {
         ) : (
           <ul className="list">
             {pending.map((task) => (
-              <li key={task.id} className="approval" data-testid={`approval-${task.id}`}>
-                <span className="list__title">{task.title}</span>
-                <span className="approval__meta">
-                  <span className="badge badge--awaiting_approval">{t('status.awaiting_approval')}</span>
-                  {task.fixture && <span className="badge badge--fixture">{t('inspector.approvals.fixture')}</span>}
-                  <time dateTime={task.createdAt}>{formatDate(task.createdAt)}</time>
-                </span>
+              <li key={task.id}>
+                <button type="button" className="approval list__button" data-testid={`approval-${task.id}`} onClick={() => studio.selectTask(task.id)}>
+                  <span className="list__title">{task.title}</span>
+                  <StateBadge state={task.state} />
+                </button>
               </li>
             ))}
           </ul>
@@ -35,4 +62,67 @@ export function Inspector({ tasks }: { tasks: TaskSummary[] }) {
       </section>
     </aside>
   );
+}
+
+function AgentCard({ agent }: { agent: AgentStatus }) {
+  const { t } = useI18n();
+  return (
+    <div className="agent" data-testid={`agent-${agent.id}`}>
+      <div className="agent__row">
+        <span className="list__title">{t(`agent.${agent.id}`)}</span>
+        <span className={`badge badge--${agent.billing.ok ? 'ok' : 'error'}`}>{agent.billing.ok ? t('agent.billingOk', { source: agent.billing.source ?? '' }) : reasonText(t, agent.billing.reason ?? 'unknown')}</span>
+      </div>
+      {agent.selected && (
+        <span className="hint agent__path" title={agent.selected.realPath}>
+          {agent.selected.version ?? ''} · {agent.selected.path}
+        </span>
+      )}
+    </div>
+  );
+}
+
+function LimitsCard({ agent, limits }: { agent: AgentId; limits: ProviderLimits | undefined }) {
+  const { t, formatDate } = useI18n();
+  return (
+    <div className="limits" data-testid={`limits-${agent}`}>
+      <span className="list__title">{t(`agent.${agent}`)}</span>
+      {!limits || limits.windows.length === 0 ? (
+        <p className="hint">{agent === 'claude' ? t('limits.unavailable') : t('reason.unknown')}</p>
+      ) : (
+        <>
+          {limits.windows.map((w) => (
+            <LimitBar key={w.id} window={w} />
+          ))}
+          {limits.observedAt && <span className="hint">{t('limits.observed', { time: formatDate(limits.observedAt) })}</span>}
+          {limits.blockedReason && <p className="limits__blocked">{reasonText(t, limits.blockedReason)}</p>}
+        </>
+      )}
+    </div>
+  );
+}
+
+function LimitBar({ window: w }: { window: LimitWindow }) {
+    const { t, locale, formatDate } = useI18n();
+    const percent = w.usedPercent;
+    const label = t(`limits.window.${w.id}` as MessageKey);
+    const name = label.startsWith('limits.window.') ? w.id : label;
+    return (
+      <div className="limit">
+        <div className="limit__row">
+          <span>{name}</span>
+          <span>{percent === null ? '—' : t('limits.used', { percent: formatNumber(percent, locale) })}</span>
+        </div>
+        <div
+          className={`limit__bar ${percent !== null && percent >= LIMIT_STOP_PERCENT ? 'limit__bar--stop' : percent !== null && percent >= 75 ? 'limit__bar--warn' : ''}`}
+          role="progressbar"
+          aria-label={name}
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={percent ?? undefined}
+        >
+          <span style={{ width: `${Math.min(100, Math.max(0, percent ?? 0))}%` }} />
+        </div>
+        {w.resetsAt && <span className="hint">{t('limits.resets', { time: formatDate(w.resetsAt) })}</span>}
+      </div>
+    );
 }

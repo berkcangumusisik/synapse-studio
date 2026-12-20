@@ -21,8 +21,10 @@ describe('locale catalogs', () => {
 
   it.each(LOCALES)('every %s message is valid ICU and formats', (locale) => {
     for (const key of enKeys as MessageKey[]) {
-      const format = new IntlMessageFormat(CATALOGS[locale][key]!, locale);
-      expect(() => format.format({ count: 2, name: 'X', app: 'Synapse Studio' }), `${locale}:${key}`).not.toThrow();
+      const message = CATALOGS[locale][key]!;
+      const format = new IntlMessageFormat(message, locale);
+      const values = Object.fromEntries(argumentNames(message).map((name) => [name, name === 'count' ? 2 : 'X']));
+      expect(() => format.format(values), `${locale}:${key}`).not.toThrow();
     }
   });
 

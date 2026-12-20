@@ -23,35 +23,66 @@ export const DEFAULT_PREFERENCES: Preferences = {
   motion: 'system',
 };
 
-export type TaskStatus = 'draft' | 'awaiting_approval' | 'approved' | 'running' | 'done' | 'cancelled';
-
-export interface TaskSummary {
-  id: string;
-  title: string;
-  status: TaskStatus;
-  createdAt: string;
-  /** True for rows created only by the end-to-end test fixture. */
-  fixture: boolean;
-}
+import type { AgentStatus, AgentId, ProviderLimits } from './agents';
+import type { Repository, RepoDiff, Task, TaskEvent } from './tasks';
 
 export interface CoreInfo {
   sqliteVersion: string;
   schemaVersion: number;
 }
 
+export interface AgentsSnapshot {
+  agents: AgentStatus[];
+  limits: Partial<Record<AgentId, ProviderLimits>>;
+}
+
 /** Every request the renderer may send. The preload bridge and the main process both enforce this list. */
 export interface CoreMethods {
   'prefs.get': { params: undefined; result: Preferences };
   'prefs.set': { params: Partial<Preferences>; result: Preferences };
-  'tasks.list': { params: undefined; result: TaskSummary[] };
   'core.info': { params: undefined; result: CoreInfo };
+  'agents.status': { params: undefined; result: AgentsSnapshot };
+  'agents.refresh': { params: undefined; result: AgentsSnapshot };
+  'repos.list': { params: undefined; result: Repository[] };
+  'repos.update': { params: { id: string; testCommand?: string | null; baseBranch?: string }; result: Repository | null };
+  'repos.remove': { params: { id: string }; result: null };
+  'tasks.list': { params: undefined; result: Task[] };
+  'tasks.events': { params: { taskId: string }; result: TaskEvent[] };
+  'tasks.create': { params: { prompt: string; repoIds: string[]; responseLanguage: ResponseLanguage }; result: Task };
+  'tasks.startPlanning': { params: { taskId: string }; result: null };
+  'tasks.revise': { params: { taskId: string; feedback: string }; result: null };
+  'tasks.planOnly': { params: { taskId: string }; result: null };
+  'tasks.approve': { params: { taskId: string }; result: null };
+  'tasks.cancel': { params: { taskId: string }; result: null };
+  'tasks.acceptFindings': { params: { taskId: string }; result: null };
+  'tasks.diff': { params: { taskId: string }; result: RepoDiff[] };
+}
+
+/** Methods only the main process may call (e.g. after a native folder dialog). */
+export interface CoreInternalMethods {
+  'repos.add': { params: { path: string }; result: Repository };
 }
 
 export type CoreMethod = keyof CoreMethods;
-export const CORE_METHODS: readonly CoreMethod[] = ['prefs.get', 'prefs.set', 'tasks.list', 'core.info'];
+export type AnyCoreMethod = CoreMethod | keyof CoreInternalMethods;
+export type AnyCoreMethods = CoreMethods & CoreInternalMethods;
+
+export const CORE_METHODS: readonly CoreMethod[] = [
+  'prefs.get', 'prefs.set', 'core.info', 'agents.status', 'agents.refresh', 'repos.list', 'repos.update', 'repos.remove',
+  'tasks.list', 'tasks.events', 'tasks.create', 'tasks.startPlanning', 'tasks.revise', 'tasks.planOnly', 'tasks.approve',
+  'tasks.cancel', 'tasks.acceptFindings', 'tasks.diff',
+];
 
 export function isCoreMethod(value: unknown): value is CoreMethod {
   return typeof value === 'string' && (CORE_METHODS as readonly string[]).includes(value);
+}
+
+export type CoreEventTopic = 'agents' | 'limits' | 'task' | 'task_event' | 'terminal';
+
+export interface CoreEventMessage {
+  kind: 'event';
+  topic: CoreEventTopic;
+  payload: unknown;
 }
 
 /** Commands the native menu can send to the renderer. */
@@ -66,7 +97,7 @@ export type MenuCommand =
 export interface CoreRequestMessage {
   kind: 'request';
   id: number;
-  method: CoreMethod;
+  method: AnyCoreMethod;
   params: unknown;
 }
 

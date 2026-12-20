@@ -1,8 +1,11 @@
 // Local SQLite store. Uses Node's built-in `node:sqlite` (bundled with Electron's Node), so the app
 // needs no native module rebuild. FTS5 is available for the M3 index.
 import { DatabaseSync } from 'node:sqlite';
-import type { Preferences, TaskSummary, TaskStatus } from '@shared/types';
+import { randomUUID } from 'node:crypto';
+import type { Preferences } from '@shared/types';
 import { DEFAULT_PREFERENCES, LOCALES } from '@shared/types';
+import type { Repository, Task, TaskEvent, TaskEventData, TaskState } from '@shared/tasks';
+import type { AgentId, ProviderLimits } from '@shared/agents';
 
 const MIGRATIONS: string[] = [
   `CREATE TABLE preferences (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -13,7 +16,72 @@ const MIGRATIONS: string[] = [
      created_at TEXT NOT NULL,
      fixture INTEGER NOT NULL DEFAULT 0
    );`,
+  `ALTER TABLE tasks ADD COLUMN prompt TEXT NOT NULL DEFAULT '';
+   ALTER TABLE tasks ADD COLUMN repo_ids TEXT NOT NULL DEFAULT '[]';
+   ALTER TABLE tasks ADD COLUMN branch TEXT;
+   ALTER TABLE tasks ADD COLUMN response_language TEXT NOT NULL DEFAULT 'follow';
+   ALTER TABLE tasks ADD COLUMN review_round INTEGER NOT NULL DEFAULT 0;
+   ALTER TABLE tasks ADD COLUMN updated_at TEXT NOT NULL DEFAULT '';
+   ALTER TABLE tasks ADD COLUMN plan TEXT;
+   ALTER TABLE tasks ADD COLUMN claude_session TEXT;
+   ALTER TABLE tasks ADD COLUMN base_commits TEXT NOT NULL DEFAULT '{}';
+   CREATE TABLE repositories (
+     id TEXT PRIMARY KEY,
+     path TEXT NOT NULL UNIQUE,
+     name TEXT NOT NULL,
+     base_branch TEXT NOT NULL,
+     test_command TEXT,
+     added_at TEXT NOT NULL
+   );
+   CREATE TABLE task_events (
+     id INTEGER PRIMARY KEY AUTOINCREMENT,
+     task_id TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+     at TEXT NOT NULL,
+     data TEXT NOT NULL
+   );
+   CREATE INDEX task_events_by_task ON task_events(task_id, id);
+   CREATE TABLE provider_limits (provider TEXT PRIMARY KEY, data TEXT NOT NULL);`,
 ];
+
+interface TaskRow {
+  id: string;
+  title: string;
+  status: TaskState;
+  created_at: string;
+  updated_at: string;
+  fixture: number;
+  prompt: string;
+  repo_ids: string;
+  branch: string | null;
+  response_language: string;
+  review_round: number;
+  plan: string | null;
+  claude_session: string | null;
+  base_commits: string;
+}
+
+export interface TaskRecord extends Task {
+  plan: string | null;
+  claudeSession: string | null;
+  baseCommits: Record<string, string>;
+}
+
+const toTask = (r: TaskRow): TaskRecord => ({
+  id: r.id,
+  title: r.title,
+  prompt: r.prompt,
+  state: r.status,
+  repoIds: JSON.parse(r.repo_ids) as string[],
+  branch: r.branch,
+  responseLanguage: (['follow', ...LOCALES] as string[]).includes(r.response_language) ? (r.response_language as Task['responseLanguage']) : 'follow',
+  reviewRound: r.review_round,
+  createdAt: r.created_at,
+  updatedAt: r.updated_at || r.created_at,
+  fixture: r.fixture === 1,
+  plan: r.plan,
+  claudeSession: r.claude_session,
+  baseCommits: JSON.parse(r.base_commits || '{}') as Record<string, string>,
+});
 
 export class Store {
   readonly db: DatabaseSync;
@@ -25,8 +93,7 @@ export class Store {
   }
 
   get schemaVersion(): number {
-    const row = this.db.prepare('PRAGMA user_version').get() as { user_version: number };
-    return row.user_version;
+    return (this.db.prepare('PRAGMA user_version').get() as { user_version: number }).user_version;
   }
 
   get sqliteVersion(): string {
@@ -35,17 +102,26 @@ export class Store {
 
   private migrate(): void {
     for (let v = this.schemaVersion; v < MIGRATIONS.length; v++) {
-      this.db.exec('BEGIN');
-      try {
+      this.transaction(() => {
         this.db.exec(MIGRATIONS[v]!);
         this.db.exec(`PRAGMA user_version = ${v + 1}`);
-        this.db.exec('COMMIT');
-      } catch (err) {
-        this.db.exec('ROLLBACK');
-        throw err;
-      }
+      });
     }
   }
+
+  transaction<T>(fn: () => T): T {
+    this.db.exec('BEGIN');
+    try {
+      const result = fn();
+      this.db.exec('COMMIT');
+      return result;
+    } catch (err) {
+      this.db.exec('ROLLBACK');
+      throw err;
+    }
+  }
+
+  // Preferences
 
   getPreferences(): Preferences {
     const rows = this.db.prepare('SELECT key, value FROM preferences').all() as { key: string; value: string }[];
@@ -55,37 +131,111 @@ export class Store {
 
   setPreferences(patch: Partial<Preferences>): Preferences {
     const next = sanitizePreferences({ ...this.getPreferences(), ...patch });
-    const upsert = this.db.prepare(
-      'INSERT INTO preferences (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value',
-    );
-    this.db.exec('BEGIN');
-    try {
+    const upsert = this.db.prepare('INSERT INTO preferences (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value');
+    this.transaction(() => {
       for (const key of Object.keys(patch) as (keyof Preferences)[]) {
         if (key in DEFAULT_PREFERENCES) upsert.run(key, JSON.stringify(next[key]));
       }
-      this.db.exec('COMMIT');
-    } catch (err) {
-      this.db.exec('ROLLBACK');
-      throw err;
-    }
+    });
     return next;
   }
 
-  listTasks(): TaskSummary[] {
-    const rows = this.db
-      .prepare('SELECT id, title, status, created_at, fixture FROM tasks ORDER BY created_at DESC')
-      .all() as { id: string; title: string; status: TaskStatus; created_at: string; fixture: number }[];
-    return rows.map((r) => ({ id: r.id, title: r.title, status: r.status, createdAt: r.created_at, fixture: r.fixture === 1 }));
+  // Repositories
+
+  listRepositories(): Repository[] {
+    const rows = this.db.prepare('SELECT * FROM repositories ORDER BY added_at').all() as {
+      id: string;
+      path: string;
+      name: string;
+      base_branch: string;
+      test_command: string | null;
+      added_at: string;
+    }[];
+    return rows.map((r) => ({ id: r.id, path: r.path, name: r.name, baseBranch: r.base_branch, testCommand: r.test_command, addedAt: r.added_at }));
   }
 
-  /** Test fixture only: a plan awaiting approval, so the language-switch acceptance test has one to watch. */
-  seedFixtureTask(): void {
+  getRepository(id: string): Repository | undefined {
+    return this.listRepositories().find((r) => r.id === id);
+  }
+
+  addRepository(repo: Omit<Repository, 'id' | 'addedAt'>): Repository {
+    const existing = this.listRepositories().find((r) => r.path === repo.path);
+    if (existing) return existing;
+    const record: Repository = { ...repo, id: randomUUID(), addedAt: new Date().toISOString() };
     this.db
-      .prepare(
-        `INSERT OR IGNORE INTO tasks (id, title, status, created_at, fixture)
-         VALUES ('fixture-plan-1', 'Etkinlik listesine filtre ekle', 'awaiting_approval', ?, 1)`,
-      )
-      .run(new Date().toISOString());
+      .prepare('INSERT INTO repositories (id, path, name, base_branch, test_command, added_at) VALUES (?, ?, ?, ?, ?, ?)')
+      .run(record.id, record.path, record.name, record.baseBranch, record.testCommand, record.addedAt);
+    return record;
+  }
+
+  updateRepository(id: string, patch: { baseBranch?: string; testCommand?: string | null }): Repository | undefined {
+    const repo = this.getRepository(id);
+    if (!repo) return undefined;
+    const next = { ...repo, ...patch };
+    this.db.prepare('UPDATE repositories SET base_branch = ?, test_command = ? WHERE id = ?').run(next.baseBranch, next.testCommand, id);
+    return next;
+  }
+
+  removeRepository(id: string): void {
+    this.db.prepare('DELETE FROM repositories WHERE id = ?').run(id);
+  }
+
+  // Tasks
+
+  listTasks(): TaskRecord[] {
+    return (this.db.prepare('SELECT * FROM tasks ORDER BY created_at DESC').all() as unknown as TaskRow[]).map(toTask);
+  }
+
+  getTask(id: string): TaskRecord | undefined {
+    const row = this.db.prepare('SELECT * FROM tasks WHERE id = ?').get(id) as unknown as TaskRow | undefined;
+    return row ? toTask(row) : undefined;
+  }
+
+  createTask(input: { title: string; prompt: string; repoIds: string[]; responseLanguage: string }): TaskRecord {
+    const id = randomUUID();
+    const now = new Date().toISOString();
+    this.db
+      .prepare('INSERT INTO tasks (id, title, status, created_at, updated_at, prompt, repo_ids, response_language) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+      .run(id, input.title, 'draft', now, now, input.prompt, JSON.stringify(input.repoIds), input.responseLanguage);
+    return this.getTask(id)!;
+  }
+
+  updateTask(id: string, patch: Partial<{ state: TaskState; branch: string | null; reviewRound: number; plan: string | null; claudeSession: string | null; baseCommits: Record<string, string> }>): TaskRecord {
+    const columns: Record<string, string> = { state: 'status', branch: 'branch', reviewRound: 'review_round', plan: 'plan', claudeSession: 'claude_session', baseCommits: 'base_commits' };
+    const sets: string[] = ['updated_at = ?'];
+    const values: (string | number | null)[] = [new Date().toISOString()];
+    for (const [key, value] of Object.entries(patch)) {
+      const column = columns[key];
+      if (!column || value === undefined) continue;
+      sets.push(`${column} = ?`);
+      values.push(key === 'baseCommits' ? JSON.stringify(value) : (value as string | number | null));
+    }
+    this.db.prepare(`UPDATE tasks SET ${sets.join(', ')} WHERE id = ?`).run(...values, id);
+    return this.getTask(id)!;
+  }
+
+  // Task events
+
+  addEvent(taskId: string, data: TaskEventData): TaskEvent {
+    const at = new Date().toISOString();
+    const result = this.db.prepare('INSERT INTO task_events (task_id, at, data) VALUES (?, ?, ?)').run(taskId, at, JSON.stringify(data));
+    return { id: Number(result.lastInsertRowid), taskId, at, data };
+  }
+
+  listEvents(taskId: string): TaskEvent[] {
+    const rows = this.db.prepare('SELECT id, task_id, at, data FROM task_events WHERE task_id = ? ORDER BY id').all(taskId) as { id: number; task_id: string; at: string; data: string }[];
+    return rows.map((r) => ({ id: r.id, taskId: r.task_id, at: r.at, data: JSON.parse(r.data) as TaskEventData }));
+  }
+
+  // Provider limits (last values reported by the providers)
+
+  getLimits(): Partial<Record<AgentId, ProviderLimits>> {
+    const rows = this.db.prepare('SELECT provider, data FROM provider_limits').all() as { provider: AgentId; data: string }[];
+    return Object.fromEntries(rows.map((r) => [r.provider, JSON.parse(r.data) as ProviderLimits]));
+  }
+
+  setLimits(limits: ProviderLimits): void {
+    this.db.prepare('INSERT INTO provider_limits (provider, data) VALUES (?, ?) ON CONFLICT(provider) DO UPDATE SET data = excluded.data').run(limits.provider, JSON.stringify(limits));
   }
 
   close(): void {
@@ -95,8 +245,7 @@ export class Store {
 
 /** Drops unknown keys and invalid values so a damaged row can never break startup. */
 export function sanitizePreferences(input: Record<string, unknown>): Preferences {
-  const pick = <T>(value: unknown, allowed: readonly T[], fallback: T): T =>
-    allowed.includes(value as T) ? (value as T) : fallback;
+  const pick = <T>(value: unknown, allowed: readonly T[], fallback: T): T => (allowed.includes(value as T) ? (value as T) : fallback);
   return {
     locale: pick(input.locale, [...LOCALES, null], DEFAULT_PREFERENCES.locale),
     responseLanguage: pick(input.responseLanguage, ['follow', ...LOCALES] as const, DEFAULT_PREFERENCES.responseLanguage),

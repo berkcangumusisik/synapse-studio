@@ -3,7 +3,7 @@
 A local desktop studio that lets one developer plan, approve and review work done by
 Claude Code and OpenAI Codex CLI on their own repositories.
 
-> Status: early development (milestone M1: application skeleton). Agents are not connected yet.
+> Status: early development (milestone M2: plan → approval → Claude implements → Codex reviews → tests).
 
 ## Principles
 
@@ -13,6 +13,10 @@ Claude Code and OpenAI Codex CLI on their own repositories.
 - **Your own sign-in.** Synapse runs the official, unmodified `claude` and `codex` CLIs you installed
   and signed in to. It never reads, stores or forwards their credentials.
 - **Türkçe and English** throughout the interface, chosen on first launch and switchable at any time.
+- **No paid usage.** Agents run only when the CLI reports an included subscription (Claude `claude.ai`
+  sign-in, Codex ChatGPT sign-in). API keys and cloud providers are refused, and an agent is stopped
+  at 95% of a limit or as soon as paid overage or credits are reported. For a hard guarantee, also
+  turn off extra usage and credits in your provider accounts.
 
 ## Requirements
 
@@ -33,12 +37,32 @@ npm run test:e2e     # builds, then runs Electron end-to-end tests (Playwright)
 Point the app at a throwaway data folder with `SYNAPSE_USER_DATA=/path/to/folder`.
 Tests always do this, so they never touch your real data.
 
+Automated tests never reach a real agent: they put fake `claude` and `codex` executables
+(`tests/fakes`) on a sealed `PATH`. To check the real CLIs on a throwaway repository, run the opt-in
+smoke test, which uses a little of your subscription and refuses to start on any other billing source:
+
+```bash
+npm run smoke:real
+```
+
+## How a task runs
+
+1. You describe a task; Synapse shows the context packet (folders, prompt, reply language, billing).
+2. Claude plans in read-only plan mode. You choose Plan only, Approve implementation, revise or cancel.
+3. On approval every selected repository is preflighted (no merge/rebase in progress, no detached HEAD,
+   base exists, uncommitted edits only on the base commit). Then a `synapse/…` branch is created in each.
+4. Claude implements. A `PreToolUse` hook answered over the CLI's stdio allows writes only inside the
+   selected repositories (never `.git` or `.env`); shell commands are blocked.
+5. Codex reviews the diff read-only and returns structured findings. Critical/major findings go back to
+   Claude, at most two rounds; then you decide.
+6. Synapse runs each repository's test command and shows the evidence. It never commits or pushes.
+
 ## Architecture
 
 | Part | Role |
 |---|---|
 | `src/main` | Electron main process: window, native menu, security baseline, IPC broker |
-| `src/core` | Utility process that owns the local SQLite database (`node:sqlite`) |
+| `src/core` | Utility process: SQLite store (`node:sqlite`), agent adapters, task engine, git |
 | `src/preload` | The renderer's only bridge: a typed, allowlisted API |
 | `src/renderer` | React interface |
 | `src/shared` | Types and translations shared by all processes |

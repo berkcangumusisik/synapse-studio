@@ -2,13 +2,16 @@ import { useRef, useState, type KeyboardEvent, type RefObject } from 'react';
 import type { Preferences } from '@shared/types';
 import type { MessageKey } from '@shared/i18n';
 import { useI18n } from '../i18n';
+import type { Studio } from '../studio';
 import { Composer } from './Composer';
+import { Timeline } from './Timeline';
+import { DiffView } from './DiffView';
 
 const TABS = [
-  { id: 'conversation', label: 'center.tab.conversation', empty: 'center.conversation.empty' },
-  { id: 'diff', label: 'center.tab.diff', empty: 'center.diff.empty' },
-  { id: 'preview', label: 'center.tab.preview', empty: 'center.preview.empty' },
-] as const satisfies readonly { id: string; label: MessageKey; empty: MessageKey }[];
+  { id: 'conversation', label: 'center.tab.conversation' },
+  { id: 'diff', label: 'center.tab.diff' },
+  { id: 'preview', label: 'center.tab.preview' },
+] as const satisfies readonly { id: string; label: MessageKey }[];
 
 interface Props {
   draft: string;
@@ -16,9 +19,10 @@ interface Props {
   composerRef: RefObject<HTMLTextAreaElement | null>;
   prefs: Preferences;
   onPrefsChange: (patch: Partial<Preferences>) => Promise<Preferences>;
+  studio: Studio;
 }
 
-export function CenterArea({ draft, onDraftChange, composerRef, prefs, onPrefsChange }: Props) {
+export function CenterArea({ draft, onDraftChange, composerRef, prefs, onPrefsChange, studio }: Props) {
   const { t } = useI18n();
   const [active, setActive] = useState<(typeof TABS)[number]['id']>('conversation');
   const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
@@ -32,8 +36,6 @@ export function CenterArea({ draft, onDraftChange, composerRef, prefs, onPrefsCh
     setActive(TABS[next]!.id);
     tabRefs.current[next]?.focus();
   };
-
-  const current = TABS.find((tab) => tab.id === active)!;
 
   return (
     <section className="center">
@@ -57,11 +59,26 @@ export function CenterArea({ draft, onDraftChange, composerRef, prefs, onPrefsCh
           </button>
         ))}
       </div>
-      <div role="tabpanel" id={`tabpanel-${current.id}`} aria-labelledby={`tab-${current.id}`} className="center__content">
-        <p className="empty empty--center">{t(current.empty)}</p>
+      <div role="tabpanel" id={`tabpanel-${active}`} aria-labelledby={`tab-${active}`} className="center__content">
+        {active === 'conversation' &&
+          (studio.selectedTask ? (
+            <Timeline task={studio.selectedTask} events={studio.events} studio={studio} />
+          ) : (
+            <div className="empty empty--center">
+              <p>{t('center.conversation.empty')}</p>
+              {studio.repos.length === 0 && <p className="hint">{t('center.noRepos')}</p>}
+              {studio.error && (
+                <p className="callout callout--error" role="alert">
+                  {t('error.title')}: {studio.error}
+                </p>
+              )}
+            </div>
+          ))}
+        {active === 'diff' && <DiffView task={studio.selectedTask} />}
+        {active === 'preview' && <p className="empty empty--center">{t('center.preview.empty')}</p>}
       </div>
       {/* The composer stays mounted on every tab so its draft is never lost. */}
-      <Composer ref={composerRef} draft={draft} onDraftChange={onDraftChange} prefs={prefs} onPrefsChange={onPrefsChange} />
+      <Composer ref={composerRef} draft={draft} onDraftChange={onDraftChange} prefs={prefs} onPrefsChange={onPrefsChange} studio={studio} />
     </section>
   );
 }

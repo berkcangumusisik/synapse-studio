@@ -1,20 +1,21 @@
 // Starts the core utility process and correlates requests with responses.
 import { utilityProcess, type UtilityProcess } from 'electron';
 import { join } from 'node:path';
-import type { CoreMethods, CoreMethod, CoreReadyMessage, CoreResponseMessage } from '@shared/types';
+import type { AnyCoreMethod, AnyCoreMethods, CoreEventMessage, CoreReadyMessage, CoreResponseMessage } from '@shared/types';
 
 export interface CoreClient {
-  request<M extends CoreMethod>(method: M, params: CoreMethods[M]['params']): Promise<CoreMethods[M]['result']>;
+  request<M extends AnyCoreMethod>(method: M, params: AnyCoreMethods[M]['params']): Promise<AnyCoreMethods[M]['result']>;
   stop(): void;
 }
 
-export async function startCore(options: { dbPath: string; fixtures: boolean }): Promise<CoreClient> {
+export async function startCore(options: { dbPath: string; onEvent: (event: CoreEventMessage) => void }): Promise<CoreClient> {
   const child: UtilityProcess = utilityProcess.fork(join(import.meta.dirname, 'core.js'), [], {
     serviceName: 'Synapse Core',
-    // Allowlisted environment only: the core needs nothing from the parent's environment.
+    // Allowlisted environment only. Agent CLIs later get an even narrower one (see core/agents/env.ts).
     env: {
+      ...pickEnv(['HOME', 'USER', 'LOGNAME', 'SHELL', 'LANG', 'LC_ALL', 'TMPDIR', 'PATH']),
+      ...(process.env.SYNAPSE_TEST_PATH ? { SYNAPSE_TEST_PATH: process.env.SYNAPSE_TEST_PATH } : {}),
       SYNAPSE_DB_PATH: options.dbPath,
-      ...(options.fixtures ? { SYNAPSE_E2E_FIXTURES: '1' } : {}),
       NODE_NO_WARNINGS: '1',
     },
     stdio: 'inherit',
@@ -26,7 +27,11 @@ export async function startCore(options: { dbPath: string; fixtures: boolean }):
   await new Promise<void>((resolve, reject) => {
     const onExit = (code: number) => reject(new Error(`Core process exited during startup (code ${code})`));
     child.once('exit', onExit);
-    child.on('message', (msg: CoreReadyMessage | CoreResponseMessage) => {
+    child.on('message', (msg: CoreReadyMessage | CoreResponseMessage | CoreEventMessage) => {
+      if (msg.kind === 'event') {
+        options.onEvent(msg);
+        return;
+      }
       if (msg.kind === 'ready') {
         child.off('exit', onExit);
         resolve();
@@ -57,4 +62,8 @@ export async function startCore(options: { dbPath: string; fixtures: boolean }):
       child.kill();
     },
   };
+}
+
+function pickEnv(keys: string[]): Record<string, string> {
+  return Object.fromEntries(keys.filter((k) => process.env[k]).map((k) => [k, process.env[k]!]));
 }

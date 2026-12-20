@@ -1,6 +1,7 @@
 import { useCallback, useImperativeHandle, useRef, useState, type Ref } from 'react';
 import { Group, Panel, Separator, type PanelImperativeHandle } from 'react-resizable-panels';
-import type { Locale, MenuCommand, Preferences, TaskSummary } from '@shared/types';
+import type { Locale, MenuCommand, Preferences } from '@shared/types';
+import type { Studio } from '../studio';
 import { useI18n } from '../i18n';
 import { TopBar } from './TopBar';
 import { Navigator } from './Navigator';
@@ -17,14 +18,14 @@ export interface WorkbenchHandle {
 interface Props {
   ref?: Ref<WorkbenchHandle>;
   prefs: Preferences;
-  tasks: TaskSummary[];
+  studio: Studio;
   draft: string;
   onDraftChange: (draft: string) => void;
   onLocaleChange: (locale: Locale) => Promise<void>;
   onPrefsChange: (patch: Partial<Preferences>) => Promise<Preferences>;
 }
 
-export function Workbench({ ref, prefs, tasks, draft, onDraftChange, onLocaleChange, onPrefsChange }: Props) {
+export function Workbench({ ref, prefs, studio, draft, onDraftChange, onLocaleChange, onPrefsChange }: Props) {
   const { t } = useI18n();
   const navigator = useRef<PanelImperativeHandle>(null);
   const inspector = useRef<PanelImperativeHandle>(null);
@@ -85,13 +86,13 @@ export function Workbench({ ref, prefs, tasks, draft, onDraftChange, onLocaleCha
       <TopBar onLocaleChange={(l) => void onLocaleChange(l)} onOpenPalette={() => run('open-command-palette')} onOpenSettings={() => run('open-settings')} />
       <Group orientation="horizontal" className="workbench__body">
         <Panel id="navigator" panelRef={navigator} defaultSize="18%" minSize="12%" maxSize="35%" collapsible className="pane">
-          <Navigator tasks={tasks} />
+          <Navigator studio={studio} />
         </Panel>
         <Separator className="resize-handle" />
         <Panel id="center" minSize="30%" className="pane pane--center">
           <Group orientation="vertical">
             <Panel id="main" minSize="30%">
-              <CenterArea draft={draft} onDraftChange={onDraftChange} composerRef={composer} prefs={prefs} onPrefsChange={onPrefsChange} />
+              <CenterArea draft={draft} onDraftChange={onDraftChange} composerRef={composer} prefs={prefs} onPrefsChange={onPrefsChange} studio={studio} />
             </Panel>
             <Separator className="resize-handle resize-handle--horizontal" />
             <Panel
@@ -103,13 +104,13 @@ export function Workbench({ ref, prefs, tasks, draft, onDraftChange, onLocaleCha
               collapsible
               onResize={(size) => setTerminalOpen(size.inPixels > 40)}
             >
-              <TerminalPanel open={terminalOpen} onToggle={() => run('toggle-terminal')} />
+              <TerminalPanel open={terminalOpen} onToggle={() => run('toggle-terminal')} output={studio.terminal} />
             </Panel>
           </Group>
         </Panel>
         <Separator className="resize-handle" />
         <Panel id="inspector" panelRef={inspector} defaultSize="22%" minSize="14%" maxSize="40%" collapsible className="pane">
-          <Inspector tasks={tasks} />
+          <Inspector studio={studio} />
         </Panel>
       </Group>
       <SettingsDialog open={settingsOpen} onClose={() => setSettingsOpen(false)} prefs={prefs} onLocaleChange={onLocaleChange} onPrefsChange={onPrefsChange} />

@@ -1,14 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { Locale, MenuCommand, Preferences, TaskSummary } from '@shared/types';
+import type { Locale, MenuCommand, Preferences } from '@shared/types';
 import { LOCALE_NAMES, createTranslator } from '@shared/i18n';
 import { I18nProvider } from './i18n';
 import { FirstLaunch } from './components/FirstLaunch';
 import { Workbench, type WorkbenchHandle } from './components/Workbench';
 import { useAppearance } from './appearance';
+import { useStudio } from './studio';
 
 export function App() {
   const [prefs, setPrefs] = useState<Preferences | null>(null);
-  const [tasks, setTasks] = useState<TaskSummary[]>([]);
   // Kept above the workbench so a language switch can never discard what the user has typed.
   const [draft, setDraft] = useState('');
   const [announcement, setAnnouncement] = useState('');
@@ -16,13 +16,13 @@ export function App() {
 
   useEffect(() => {
     void window.synapse.request('prefs.get', undefined).then(setPrefs);
-    void window.synapse.request('tasks.list', undefined).then(setTasks);
     return window.synapse.onPreferencesChanged(setPrefs);
   }, []);
 
   useEffect(() => window.synapse.onMenuCommand((command: MenuCommand) => workbench.current?.run(command)), []);
 
   useAppearance(prefs);
+  const studio = useStudio();
 
   const updatePrefs = useCallback(async (patch: Partial<Preferences>) => {
     const next = await window.synapse.request('prefs.set', patch);
@@ -46,7 +46,7 @@ export function App() {
       <Workbench
         ref={workbench}
         prefs={prefs}
-        tasks={tasks}
+        studio={studio}
         draft={draft}
         onDraftChange={setDraft}
         onLocaleChange={setLocale}

@@ -1,7 +1,8 @@
 // Preload bridge: the renderer's only door to the rest of the app. It exposes a small typed API and
 // refuses any core method that is not on the allowlist (the main process checks again).
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron';
-import type { CoreMethods, CoreMethod, MenuCommand, Preferences } from '@shared/types';
+import type { CoreEventMessage, CoreMethods, CoreMethod, MenuCommand, Preferences } from '@shared/types';
+import type { Repository } from '@shared/tasks';
 import { isCoreMethod } from '@shared/types';
 import type { SynapseApi } from './api';
 
@@ -20,6 +21,14 @@ const api: SynapseApi = {
     const handler = (_e: IpcRendererEvent, command: MenuCommand) => listener(command);
     ipcRenderer.on('menu:command', handler);
     return () => ipcRenderer.off('menu:command', handler);
+  },
+  onCoreEvent(listener: (event: CoreEventMessage) => void) {
+    const handler = (_e: IpcRendererEvent, event: CoreEventMessage) => listener(event);
+    ipcRenderer.on('core:event', handler);
+    return () => ipcRenderer.off('core:event', handler);
+  },
+  pickRepository() {
+    return ipcRenderer.invoke('app:pickRepository') as Promise<Repository | null>;
   },
 };
 

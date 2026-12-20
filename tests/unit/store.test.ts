@@ -18,7 +18,7 @@ describe('Store', () => {
   it('starts with defaults and no language chosen', () => {
     const store = new Store(path);
     expect(store.getPreferences()).toEqual(DEFAULT_PREFERENCES);
-    expect(store.schemaVersion).toBe(1);
+    expect(store.schemaVersion).toBe(2);
     store.close();
   });
 
@@ -40,14 +40,19 @@ describe('Store', () => {
     store.close();
   });
 
-  it('seeds the test fixture idempotently and marks it as a fixture', () => {
+  it('stores repositories, tasks and their events', () => {
     const store = new Store(path);
-    store.seedFixtureTask();
-    store.seedFixtureTask();
-    const tasks = store.listTasks();
-    expect(tasks).toHaveLength(1);
-    expect(tasks[0]).toMatchObject({ status: 'awaiting_approval', fixture: true });
+    const repo = store.addRepository({ path: '/tmp/x', name: 'x', baseBranch: 'main', testCommand: null });
+    expect(store.addRepository({ path: '/tmp/x', name: 'x', baseBranch: 'main', testCommand: null }).id).toBe(repo.id);
+    const task = store.createTask({ title: 'T', prompt: 'Do it', repoIds: [repo.id], responseLanguage: 'tr' });
+    expect(task).toMatchObject({ state: 'draft', repoIds: [repo.id], responseLanguage: 'tr', reviewRound: 0 });
+    store.updateTask(task.id, { state: 'awaiting_approval', plan: 'Plan', baseCommits: { [repo.id]: 'abc' } });
+    store.addEvent(task.id, { kind: 'plan', text: 'Plan' });
+    const reopened = new Store(path);
+    expect(reopened.getTask(task.id)).toMatchObject({ state: 'awaiting_approval', plan: 'Plan', baseCommits: { [repo.id]: 'abc' } });
+    expect(reopened.listEvents(task.id).map((e) => e.data.kind)).toEqual(['plan']);
     store.close();
+    reopened.close();
   });
 
   it('has FTS5 available for the future index', () => {

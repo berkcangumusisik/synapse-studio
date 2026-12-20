@@ -1,0 +1,226 @@
+// Claude Code over `claude -p` with stream-json in and out. Permission prompts and PreToolUse hooks are
+// answered by Synapse over the CLI's own stdio control protocol (verified in spike S7): no extra process,
+// no MCP server, no port. The CLI binary is run unmodified with the user's own sign-in.
+import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
+import { createInterface } from 'node:readline';
+import { EventEmitter } from 'node:events';
+import type { BillingCheck, LimitWindow, ProviderLimits } from '@shared/agents';
+import { LIMIT_STOP_PERCENT } from '@shared/agents';
+import { runCommand } from './env';
+
+type Json = Record<string, unknown>;
+
+export type ToolDecision = { decision: 'allow' | 'deny'; reason?: string };
+export type ToolPolicy = (tool: string, input: Json) => ToolDecision;
+
+export interface ClaudeSessionOptions {
+  executable: string;
+  cwd: string;
+  env: NodeJS.ProcessEnv;
+  mode: 'plan' | 'implement';
+  policy: ToolPolicy;
+  resumeSessionId?: string;
+  model?: string;
+  effort?: string;
+  addDirs?: string[];
+}
+
+export interface ClaudeResult {
+  isError: boolean;
+  text: string;
+  sessionId: string | null;
+  usage: { input: number; output: number; cacheRead: number; cacheWrite: number } | null;
+  denials: string[];
+}
+
+/**
+ * Events: 'init' {model, apiKeySource, sessionId}, 'text' (string), 'tool' {name, summary, decision},
+ * 'plan' (string, from ExitPlanMode), 'rate_limit' (ProviderLimits), 'result' (ClaudeResult),
+ * 'stopped' {reason}, 'exit' (code).
+ */
+export class ClaudeSession extends EventEmitter {
+  private child: ChildProcessWithoutNullStreams;
+  private stderr = '';
+  sessionId: string | null = null;
+  private stopReason: string | null = null;
+
+  constructor(private options: ClaudeSessionOptions) {
+    super();
+    const args = [
+      '-p',
+      '--input-format', 'stream-json',
+      '--output-format', 'stream-json',
+      '--verbose',
+      '--permission-prompts', 'host',
+      '--permission-prompt-tool', 'stdio',
+      // Only the project's own settings; the user's global hooks and MCP servers are not loaded.
+      '--setting-sources', 'project',
+      '--strict-mcp-config',
+      '--permission-mode', options.mode === 'plan' ? 'plan' : 'default',
+    ];
+    if (options.mode === 'plan') args.push('--disallowedTools', 'Write', 'Edit', 'MultiEdit', 'NotebookEdit', 'Bash');
+    if (options.resumeSessionId) args.push('--resume', options.resumeSessionId);
+    if (options.model) args.push('--model', options.model);
+    if (options.effort) args.push('--effort', options.effort);
+    for (const dir of options.addDirs ?? []) args.push('--add-dir', dir);
+
+    this.child = spawn(options.executable, args, { cwd: options.cwd, env: options.env, stdio: ['pipe', 'pipe', 'pipe'] });
+    this.child.stderr.on('data', (d) => (this.stderr = (this.stderr + String(d)).slice(-4000)));
+    this.child.on('error', (err) => this.emit('stopped', { reason: `spawn_failed: ${err.message}` }));
+    this.child.on('exit', (code) => this.emit('exit', code, this.stopReason, this.stderr.slice(-500)));
+    createInterface({ input: this.child.stdout }).on('line', (line) => this.onLine(line));
+
+    // Register the PreToolUse hook. It runs before permission rules, so a repository's own
+    // settings cannot pre-approve writes outside the task's scope.
+    this.write({ type: 'control_request', request_id: 'synapse-init', request: { subtype: 'initialize', hooks: { PreToolUse: [{ matcher: '.*', hookCallbackIds: ['synapse-scope'] }] } } });
+  }
+
+  private write(message: Json) {
+    if (!this.child.stdin.destroyed) this.child.stdin.write(JSON.stringify(message) + '\n');
+  }
+
+  /** Sends one user turn. The reply-language instruction travels in the message, never in history. */
+  send(text: string) {
+    this.write({ type: 'user', message: { role: 'user', content: [{ type: 'text', text }] } });
+  }
+
+  end() {
+    this.child.stdin.end();
+  }
+
+  stop(reason: string) {
+    this.stopReason = reason;
+    this.emit('stopped', { reason });
+    this.child.kill('SIGTERM');
+  }
+
+  private onLine(line: string) {
+    let m: Json;
+    try {
+      m = JSON.parse(line) as Json;
+    } catch {
+      return;
+    }
+    switch (m.type) {
+      case 'control_request':
+        this.onControlRequest(String(m.request_id), m.request as Json);
+        return;
+      case 'system':
+        if (m.subtype === 'init') {
+          this.sessionId = (m.session_id as string) ?? null;
+          this.emit('init', { model: m.model, apiKeySource: m.apiKeySource, sessionId: this.sessionId });
+          // Hard billing guard: anything but the user's subscription stops the session at once.
+          if (m.apiKeySource !== 'none') this.stop('paid_billing_source');
+        }
+        return;
+      case 'rate_limit_event': {
+        const limits = claudeLimitsFromInfo((m.rate_limit_info ?? {}) as Json);
+        this.emit('rate_limit', limits);
+        if (limits.usingPaidUsage) this.stop('paid_usage');
+        else if (limits.blockedReason) this.stop(limits.blockedReason);
+        return;
+      }
+      case 'assistant': {
+        const content = ((m.message as Json | undefined)?.content as Json[] | undefined) ?? [];
+        for (const block of content) {
+          if (block.type === 'text' && typeof block.text === 'string' && block.text.trim()) this.emit('text', block.text);
+        }
+        return;
+      }
+      case 'result': {
+        const usage = m.usage as Json | undefined;
+        const result: ClaudeResult = {
+          isError: m.is_error === true,
+          text: typeof m.result === 'string' ? m.result : '',
+          sessionId: (m.session_id as string) ?? this.sessionId,
+          usage: usage
+            ? { input: Number(usage.input_tokens ?? 0), output: Number(usage.output_tokens ?? 0), cacheRead: Number(usage.cache_read_input_tokens ?? 0), cacheWrite: Number(usage.cache_creation_input_tokens ?? 0) }
+            : null,
+          denials: ((m.permission_denials as Json[] | undefined) ?? []).map((d) => String(d.tool_name)),
+        };
+        this.emit('result', result);
+        return;
+      }
+      default:
+    }
+  }
+
+  private onControlRequest(requestId: string, request: Json) {
+    const respond = (response: Json) => this.write({ type: 'control_response', response: { subtype: 'success', request_id: requestId, response } });
+    if (request.subtype === 'hook_callback') {
+      const input = (request.input ?? {}) as Json;
+      const tool = String(input.tool_name ?? '');
+      const toolInput = (input.tool_input ?? {}) as Json;
+      const { decision, reason } = this.options.policy(tool, toolInput);
+      this.emit('tool', { name: tool, summary: summarizeTool(tool, toolInput), decision });
+      respond({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: decision, permissionDecisionReason: reason } });
+    } else if (request.subtype === 'can_use_tool') {
+      const tool = String(request.tool_name ?? '');
+      const toolInput = (request.input ?? {}) as Json;
+      if (tool === 'ExitPlanMode' && typeof toolInput.plan === 'string') {
+        // The plan is captured here; leaving plan mode is always refused. Approval happens in Synapse.
+        this.emit('plan', toolInput.plan);
+        respond({ behavior: 'deny', message: 'Plan received. Stop here and wait: the user reviews and approves the plan in Synapse Studio.' });
+        return;
+      }
+      const { decision, reason } = this.options.policy(tool, toolInput);
+      respond(decision === 'allow' ? { behavior: 'allow', updatedInput: toolInput } : { behavior: 'deny', message: reason ?? 'Not permitted by Synapse Studio.' });
+    } else if (request.subtype !== undefined) {
+      this.write({ type: 'control_response', response: { subtype: 'error', request_id: requestId, error: 'Not supported by Synapse Studio' } });
+    }
+  }
+}
+
+export function summarizeTool(tool: string, input: Json): string {
+  const pathLike = input.file_path ?? input.notebook_path ?? input.path ?? input.pattern ?? input.url ?? input.command;
+  return typeof pathLike === 'string' ? `${tool} ${pathLike}` : tool;
+}
+
+/** Billing as reported by `claude auth status`. Only a claude.ai subscription is accepted. */
+export async function claudeBilling(executable: string, env: NodeJS.ProcessEnv): Promise<BillingCheck> {
+  const { stdout, code } = await runCommand(executable, ['auth', 'status'], env, 10000);
+  let status: Json;
+  try {
+    status = JSON.parse(stdout) as Json;
+  } catch {
+    return { ok: false, source: null, reason: code === 0 ? 'unknown' : 'not_signed_in' };
+  }
+  return claudeBillingFromStatus(status);
+}
+
+export function claudeBillingFromStatus(status: Json): BillingCheck {
+  if (status.loggedIn !== true) return { ok: false, source: null, reason: 'not_signed_in' };
+  const method = String(status.authMethod ?? '');
+  const plan = typeof status.subscriptionType === 'string' ? status.subscriptionType : null;
+  if (method === 'claude.ai' && plan) return { ok: true, source: `claude.ai / ${plan}` };
+  if (/api|key|console/i.test(method)) return { ok: false, source: method, reason: 'api_key' };
+  if (String(status.apiProvider ?? 'firstParty') !== 'firstParty') return { ok: false, source: String(status.apiProvider), reason: 'cloud_provider' };
+  return { ok: false, source: method || null, reason: 'unknown' };
+}
+
+const toIso = (value: unknown): string | null =>
+  typeof value === 'number' && Number.isFinite(value) ? new Date(value > 1e12 ? value : value * 1000).toISOString() : null;
+const toPercent = (value: unknown): number | null =>
+  typeof value === 'number' && Number.isFinite(value) ? Math.round((value <= 1 ? value * 100 : value) * 10) / 10 : null;
+
+export function claudeLimitsFromInfo(info: Json, observedAt = new Date()): ProviderLimits {
+  const windows: LimitWindow[] = [];
+  const unified = (info.unifiedWindows ?? {}) as Record<string, Json | undefined>;
+  for (const [id, w] of Object.entries(unified)) {
+    if (w) windows.push({ id, usedPercent: toPercent(w.utilization), resetsAt: toIso(w.resetsAt) });
+  }
+  if (windows.length === 0 && typeof info.rateLimitType === 'string') {
+    windows.push({ id: info.rateLimitType, usedPercent: toPercent(info.utilization), resetsAt: toIso(info.resetsAt) });
+  }
+  const usingPaid = info.isUsingOverage === true || info.rateLimitType === 'overage';
+  const maxUsed = Math.max(-1, ...windows.map((w) => w.usedPercent ?? -1));
+  return {
+    provider: 'claude',
+    source: 'reported',
+    observedAt: observedAt.toISOString(),
+    windows,
+    includedUsageAllowed: info.status === 'rejected' ? false : info.status ? true : null,
+    usingPaidUsage: usingPaid,
+    blockedReason: usingPaid ? 'paid_usage' : info.status === 'rejected' ? 'included_usage_unavailable' : maxUsed >= LIMIT_STOP_PERCENT ? 'limit_reached' : null,
+  };
+}
