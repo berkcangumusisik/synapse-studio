@@ -500,5 +500,16 @@
   "visual.changed": "%{percent} değişti",
   "visual.sizeChanged": "Boyut değişti.",
   "visual.diffImage": "Fark görüntüsü",
-  "visual.same": "Değişiklik yok"
+  "visual.same": "Değişiklik yok",
+  "map.title": "Proje haritası",
+  "map.build": "Haritayı çıkar",
+  "map.counts": "{symbols} sembol · {routes} route · {schemas} şema · {tests} test · {tokens} token · {packages} paket",
+  "map.search": "Sembol ara",
+  "map.kind.function": "Fonksiyon",
+  "map.kind.class": "Sınıf",
+  "map.kind.component": "Bileşen",
+  "map.routes": "Route'lar",
+  "map.schemas": "Şemalar ve tipler",
+  "map.graph": "Bağımlılık grafiği",
+  "map.noGraph": "Dosyalar arası import bulunamadı."
 }

@@ -58,3 +58,13 @@ export interface L10nReport {
   counts: Record<string, number>;
   truncated: boolean;
 }
+
+export interface ProjectMap {
+  symbols: { name: string; kind: 'function' | 'class' | 'component'; file: string; line: number }[];
+  routes: { path: string; method?: string; kind: 'file' | 'http' | 'ui' | 'openapi'; file: string }[];
+  schemas: { name: string; kind: 'prisma' | 'sql' | 'graphql' | 'type' | 'zod'; file: string; line: number }[];
+  tests: string[];
+  tokens: { name: string; value: string; file: string; line: number }[];
+  packages: { name: string; version: string; dev: boolean; file: string }[];
+  graph: { nodes: { id: string; fanIn: number; fanOut: number }[]; edges: [string, string][] };
+}

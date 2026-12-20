@@ -3,6 +3,7 @@ import type { Memory, MemoryKind, SearchHit } from '@shared/project';
 import type { MessageKey } from '@shared/i18n';
 import { useI18n } from '../i18n';
 import { L10nAudit } from './L10nAudit';
+import { ProjectMapView } from './ProjectMapView';
 import type { Studio } from '../studio';
 
 const KINDS: MemoryKind[] = ['convention', 'preference', 'decision', 'summary'];
@@ -69,6 +70,7 @@ export function ProjectView({ studio }: { studio: Studio }) {
         )}
       </section>
 
+      <ProjectMapView studio={studio} />
       <L10nAudit studio={studio} />
 
       <section className="card" aria-labelledby="project-memory">

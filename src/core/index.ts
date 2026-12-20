@@ -9,6 +9,7 @@ import { createGit, currentBranch, detectDevCommand, detectTestCommand, reposito
 import { DevServers, detectLocales } from './dev-servers';
 import { Prototypes } from './prototypes';
 import { audit } from './l10n-audit';
+import { buildProjectMap } from './project-map';
 import type { ExportItem, ExportSection } from '@shared/export';
 import { ProjectIndex } from './project-index';
 import { MemoryStore } from './memory';
@@ -112,6 +113,12 @@ const handlers: Handlers = {
     return devServers.start(repo);
   },
   'servers.stop': ({ repoId }) => (devServers.stop(repoId), null),
+  'project.map': async ({ repoId }) => {
+    const repo = store.getRepository(repoId);
+    if (!repo) throw new Error('repository_not_found');
+    const listed = await git(['ls-files', '-co', '--exclude-standard', '-z'], repo.path);
+    return buildProjectMap(repo.path, listed.stdout.split('\0').filter(Boolean));
+  },
   'l10n.audit': async ({ repoId }) => {
     const repo = store.getRepository(repoId);
     if (!repo) throw new Error('repository_not_found');

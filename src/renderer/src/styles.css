@@ -843,3 +843,7 @@ body.presenting .preview-view { grid-template-columns: 1fr; }
 .l10n__issues { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; max-height: 320px; overflow: auto; font-size: var(--text-sm); }
 .l10n__issues li { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: baseline; }
 .visual-diff { max-height: 240px; align-self: start; border: 1px solid var(--border); border-radius: var(--radius-md); }
+.graph { overflow: auto; max-height: 360px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg-panel); }
+.graph__edge { stroke: var(--border-strong); stroke-width: 1; }
+.graph__node { fill: var(--bg-raised); stroke: var(--border-strong); }
+.graph__label { font: 11px var(--font-mono); fill: var(--text); }

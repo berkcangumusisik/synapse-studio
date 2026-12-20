@@ -37,7 +37,10 @@ test('index, search, memory and workstreams', async () => {
   await page.getByRole('button', { name: 'Repolarda ara' }).click();
   await expect(page.getByText('Sonuç yok.')).toBeVisible();
 
-  await page.getByRole('combobox', { name: 'Repo' }).selectOption({ label: repo.split('/').pop()! });
+  await page.getByRole('button', { name: 'Haritayı çıkar' }).click();
+  await expect(page.getByTestId('map-counts')).toContainText('sembol');
+  await page.getByRole('button', { name: 'Denetle', exact: true }).click();
+  await page.getByRole('combobox', { name: 'Repo' }).last().selectOption({ label: repo.split('/').pop()! });
   await page.getByRole('textbox', { name: 'Not' }).fill('Bileşen adları PascalCase olsun.');
   await page.getByRole('button', { name: 'Ekle' }).click();
   await expect(page.locator('.memory')).toContainText('Bileşen adları PascalCase olsun.');

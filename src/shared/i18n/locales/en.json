@@ -500,5 +500,16 @@
   "visual.changed": "{percent}% changed",
   "visual.sizeChanged": "Size changed.",
   "visual.diffImage": "Difference image",
-  "visual.same": "No change"
+  "visual.same": "No change",
+  "map.title": "Project map",
+  "map.build": "Build map",
+  "map.counts": "{symbols} symbols · {routes} routes · {schemas} schemas · {tests} tests · {tokens} tokens · {packages} packages",
+  "map.search": "Search symbols",
+  "map.kind.function": "Function",
+  "map.kind.class": "Class",
+  "map.kind.component": "Component",
+  "map.routes": "Routes",
+  "map.schemas": "Schemas and types",
+  "map.graph": "Dependency graph",
+  "map.noGraph": "No imports between files found."
 }
