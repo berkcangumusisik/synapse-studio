@@ -72,6 +72,10 @@ const api: SynapseApi = {
     baseline: (id, key) => ipcRenderer.invoke('visual:baseline', id, key),
     compare: (id, key) => ipcRenderer.invoke('visual:compare', id, key),
   },
+  storage: {
+    report: () => ipcRenderer.invoke('storage:report'),
+    clean: (keys) => ipcRenderer.invoke('storage:clean', keys),
+  },
   preview: {
     open: (id, spec) => ipcRenderer.invoke('preview:open', id, spec),
     update: (id, spec, reload) => ipcRenderer.invoke('preview:update', id, spec, reload),

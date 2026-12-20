@@ -524,5 +524,17 @@
   "office.testing": "Kontrol ediyor",
   "office.waiting": "Sizi bekliyor",
   "office.activeCount": "{count, plural, =0 {Kimse çalışmıyor} other {# aktif}}",
-  "office.noTask": "Görev yok"
+  "office.noTask": "Görev yok",
+  "storage.title": "Depolama",
+  "storage.database": "Veritabanı: {size}",
+  "storage.drafts": "Dışa aktarma taslakları",
+  "storage.recordings": "Kayıt geçici dosyaları",
+  "storage.documents": "Belge kopyaları",
+  "storage.visual": "Görsel referanslar",
+  "storage.prototypes": "Prototipler (Prototipler sekmesinden silinir)",
+  "storage.size": "{size} · {files} dosya",
+  "storage.preview": "Temizliği önizle",
+  "storage.confirmTitle": "Temizlik",
+  "storage.confirm": "{count} dosya ({size}) silinecek. Yalnızca uygulamanın kendi klasörleri:",
+  "storage.clean": "Sil"
 }

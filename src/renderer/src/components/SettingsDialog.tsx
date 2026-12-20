@@ -3,6 +3,7 @@ import { LOCALE_NAMES } from '@shared/i18n';
 import { useI18n } from '../i18n';
 import { Dialog } from './Dialog';
 import { LanguageSwitch } from './LanguageSwitch';
+import { StorageSettings } from './StorageSettings';
 
 interface Props {
   open: boolean;
@@ -62,6 +63,8 @@ export function SettingsDialog({ open, onClose, prefs, onLocaleChange, onPrefsCh
           </select>
         </label>
       </section>
+
+      <StorageSettings />
 
       <section className="settings__group" aria-labelledby="settings-privacy">
         <h3 id="settings-privacy">{t('settings.privacy')}</h3>

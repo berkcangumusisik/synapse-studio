@@ -169,6 +169,11 @@ test('settings dialog exposes language, reply language, theme and motion', async
   await page.getByRole('button', { name: 'Ayarlar' }).click();
   const dialog = page.getByRole('dialog', { name: 'Ayarlar' });
   await expect(dialog.getByRole('radiogroup', { name: 'Arayüz dili' })).toBeVisible();
+  await expect(dialog.getByTestId('storage-recordings')).toContainText('dosya');
+  await dialog.getByRole('checkbox').first().check();
+  await dialog.getByRole('button', { name: 'Temizliği önizle' }).click();
+  await expect(dialog.getByRole('alertdialog')).toContainText('Yalnızca uygulamanın kendi klasörleri');
+  await dialog.getByRole('button', { name: 'Sil' }).click();
   await dialog.getByRole('combobox', { name: 'Tema' }).selectOption('dark');
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
   await dialog.getByRole('radio', { name: 'Türkçe' }).focus();

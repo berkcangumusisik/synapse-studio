@@ -15,7 +15,7 @@ import { DeviceHub } from './devices';
 import { compareBitmaps } from './visual-diff';
 import { nativeImage } from 'electron';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, writeFileSync as writeFileSyncNode } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync as writeFileSyncNode } from 'node:fs';
 import { session } from 'electron';
 import { execFile } from 'node:child_process';
 import { copyFileSync, readFileSync } from 'node:fs';
@@ -245,6 +245,42 @@ function registerIpc(): void {
     const result = compareBitmaps(base.toBitmap({ scaleFactor: 1 }), now.toBitmap({ scaleFactor: 1 }), width, height, 40);
     const image = result.overlay ? nativeImage.createFromBitmap(result.overlay, { width, height, scaleFactor: 1 }).toDataURL() : null;
     return { missing: false, sameSize: result.sameSize, percent: result.percent, changed: result.changed, image };
+  });
+
+  // Storage: sizes of the app's own folders, and cleanup of the chosen ones only (never user files).
+  const STORAGE: Record<string, string> = { drafts: 'exports/drafts', recordings: 'recordings', documents: 'documents', visual: 'visual', prototypes: 'prototypes' };
+  const sizeOf = (dir: string): { bytes: number; files: number } => {
+    let bytes = 0;
+    let files = 0;
+    const walk = (p: string) => {
+      let st;
+      try {
+        st = statSync(p);
+      } catch {
+        return;
+      }
+      if (st.isDirectory()) for (const name of readdirSync(p)) walk(join(p, name));
+      else {
+        bytes += st.size;
+        files++;
+      }
+    };
+    walk(dir);
+    return { bytes, files };
+  };
+  ipcMain.handle('storage:report', (event) => {
+    trusted(event);
+    const db = sizeOf(join(app.getPath('userData'), 'synapse.db'));
+    return { database: db.bytes, folders: Object.entries(STORAGE).map(([key, rel]) => ({ key, ...sizeOf(join(app.getPath('userData'), rel)) })) };
+  });
+  ipcMain.handle('storage:clean', (event, keys: string[]) => {
+    trusted(event);
+    // Prototypes have database records; they are deleted per set in the Prototypes tab, not here.
+    for (const key of (keys ?? []).map(String).filter((k) => k in STORAGE && k !== 'prototypes')) {
+      const dir = join(app.getPath('userData'), STORAGE[key]!);
+      for (const name of existsSync(dir) ? readdirSync(dir) : []) rmSync(join(dir, name), { recursive: true, force: true });
+    }
+    return true;
   });
 
   // Memory backup: saved where the user chooses; nothing else is written.

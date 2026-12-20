@@ -53,6 +53,10 @@ export interface SynapseApi {
     baseline(id: string, key: string): Promise<boolean>;
     compare(id: string, key: string): Promise<{ missing: boolean; sameSize?: boolean; percent?: number; changed?: number; image?: string | null }>;
   };
+  storage: {
+    report(): Promise<{ database: number; folders: { key: string; bytes: number; files: number }[] }>;
+    clean(keys: string[]): Promise<boolean>;
+  };
   preview: {
     open(id: string, spec: PreviewSpec): Promise<void>;
     update(id: string, spec: PreviewSpec, reload: boolean): Promise<void>;

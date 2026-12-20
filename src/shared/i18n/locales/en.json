@@ -524,5 +524,17 @@
   "office.testing": "Checking",
   "office.waiting": "Waiting for you",
   "office.activeCount": "{count, plural, =0 {Nobody working} other {# active}}",
-  "office.noTask": "No task"
+  "office.noTask": "No task",
+  "storage.title": "Storage",
+  "storage.database": "Database: {size}",
+  "storage.drafts": "Export drafts",
+  "storage.recordings": "Recording temp files",
+  "storage.documents": "Document copies",
+  "storage.visual": "Visual baselines",
+  "storage.prototypes": "Prototypes (delete in the Prototypes tab)",
+  "storage.size": "{size} · {files} files",
+  "storage.preview": "Preview cleanup",
+  "storage.confirmTitle": "Cleanup",
+  "storage.confirm": "{count} files ({size}) will be deleted. Only the app's own folders:",
+  "storage.clean": "Delete"
 }
