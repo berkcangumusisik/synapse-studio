@@ -1,0 +1,36 @@
+# Clean installers: only the built app and production dependencies. No sources, tests, spikes or local state.
+appId: io.github.synapse-studio
+productName: Synapse Studio
+copyright: Copyright 2026 Berkcan Gümüşışık
+directories:
+  output: release
+  buildResources: build
+files:
+  - out/**/*
+  - package.json
+  - LICENSE
+  - NOTICE
+  - '!**/*.map'
+asar: true
+extraMetadata:
+  main: out/main/index.js
+mac:
+  category: public.app-category.developer-tools
+  target:
+    - target: dmg
+      arch: [arm64]
+    - target: zip
+      arch: [arm64]
+  hardenedRuntime: true
+  # Unsigned local builds; signing and notarization need the maintainer's own Apple identity.
+  identity: null
+win:
+  target:
+    - target: nsis
+      arch: [x64]
+linux:
+  category: Development
+  target:
+    - target: AppImage
+      arch: [x64]
+publish: null

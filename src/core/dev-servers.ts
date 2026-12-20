@@ -1,5 +1,6 @@
 // Local dev servers for previews. Started only on request, bound to the loopback interface where the
 // project allows it, and stopped (whole process group) on request or when the app quits.
+import { shellCommand } from './agents/env';
 import { spawn, type ChildProcess } from 'node:child_process';
 import type { DevServerStatus } from '@shared/preview';
 import type { Repository } from '@shared/tasks';
@@ -36,10 +37,10 @@ export class DevServers {
     const running = this.statuses.get(repo.id);
     if (running && (running.state === 'starting' || running.state === 'running')) return running;
     if (!repo.devCommand) throw new Error('no_dev_command');
-    const child = spawn('/bin/sh', ['-c', repo.devCommand], {
+    const child = spawn(...shellCommand(repo.devCommand), {
       cwd: repo.path,
       env: { ...this.env(), BROWSER: 'none', HOST: '127.0.0.1', FORCE_COLOR: '0' },
-      detached: true, // own process group, so the whole tree stops together
+      detached: process.platform !== 'win32', // own process group, so the whole tree stops together
       stdio: ['ignore', 'pipe', 'pipe'],
     });
     this.processes.set(repo.id, child);

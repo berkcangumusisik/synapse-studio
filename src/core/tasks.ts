@@ -1,6 +1,7 @@
 // Task lifecycle: plan → approval → preflight → implement (Claude, 1–2 workstreams) → review (Codex)
 // → fix (≤2) → tests → evidence. Every model call passes AgentManager.canRun first, per session.
 // Nothing writes to a repository before approval; nothing is ever committed by Synapse.
+import { shellCommand } from './agents/env';
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import type { Locale, ResponseLanguage } from '@shared/types';
@@ -802,7 +803,7 @@ export class TaskEngine {
     return new Promise((resolve) => {
       const terminalId = randomUUID();
       this.emit('terminal', { taskId, terminalId, repo: repo.name, command, chunk: `$ ${command}\n` });
-      const child = spawn('/bin/sh', ['-c', command], { cwd: repo.path, env: { ...this.agents.env(), CI: '1' } });
+      const child = spawn(...shellCommand(command), { cwd: repo.path, env: { ...this.agents.env(), CI: '1' } });
       run.tests = child;
       let output = '';
       const onData = (d: Buffer) => {

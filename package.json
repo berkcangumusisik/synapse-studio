@@ -16,7 +16,12 @@
     "test:e2e": "npm run build && playwright test",
     "check:i18n": "vitest run tests/unit/i18n.test.ts",
     "smoke:real": "vitest run --config vitest.smoke.config.ts",
-    "test:devices": "npm run build && playwright test --config playwright.devices.config.ts"
+    "test:devices": "npm run build && playwright test --config playwright.devices.config.ts",
+    "package:dir": "npm run build && electron-builder --dir",
+    "package": "npm run build && electron-builder",
+    "release:check": "node scripts/release-check.mjs release",
+    "license:check": "node scripts/license-check.mjs",
+    "test:package": "playwright test --config playwright.package.config.ts"
   },
   "engines": {
     "node": ">=22.13"
@@ -35,9 +40,11 @@
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.1",
     "electron": "^45.8.2",
+    "electron-builder": "^26.18.0",
     "electron-vite": "^6.0.0",
     "typescript": "^7.1.2",
     "vite": "^8.4.4",
     "vitest": "^5.1.2"
-  }
+  },
+  "author": "Berkcan G\u00fcm\u00fc\u015f\u0131\u015f\u0131k"
 }

@@ -3,7 +3,7 @@
 A local desktop studio that lets one developer plan, approve and review work done by
 Claude Code and OpenAI Codex CLI on their own repositories.
 
-> Status: early development (milestone M6: screen recording and real simulators/emulators).
+> Status: early development (milestone M7: modes and roles, localization audit, visual regression, project map, office, packaging).
 
 ## Principles
 
@@ -112,6 +112,25 @@ npm run smoke:real
   supported input API, so its Simulator window opens for interaction. Per-device language (asks before
   restarting the device UI) and device-screen recording (pause = segments). Synapse shuts down only the
   devices it started. `npm run test:devices` runs the opt-in real-device test.
+
+### Modes, roles and checks
+
+- Type `/` in the composer to pick an **intent** (ask, explore, research, plan, build, debug, review, translate,
+  project health…). Answer intents end with an answer and write nothing; Review reviews your working tree.
+- **Strategies**: cross review (Claude builds, Codex reviews), swapped, arena (two plans), debate (plans and
+  critiques) and consensus (merged plan); pick any plan before approving.
+- **Presets** Eco, Balanced and Quality set models, effort and correction rounds. **Role profiles**
+  (architect, frontend, l10n, security review…) add instructions, expected output and done criteria.
+- **Localization audit** of the target project, without a model: missing/extra keys, placeholders, plurals,
+  hard-coded strings, Turkish casing, date/currency formatting, RTL; JSON, YAML, ARB, Android, iOS, RESX.
+- **Visual regression** on previews (baseline and pixel diff), a **project map** (symbols, routes, schemas,
+  tests, tokens, packages, import graph) and a lightweight **virtual office** driven only by real events.
+
+### Releases
+
+`npm run package` builds a macOS dmg/zip (Apple Silicon), a Windows installer and a Linux AppImage with
+electron-builder. Builds are unsigned unless you add your own signing identity. `npm run release:check`
+and `npm run license:check` must pass before publishing. See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ### Local project intelligence
 

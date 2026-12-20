@@ -26,6 +26,7 @@ export function resolveLoginPath(options: { tools?: boolean } = {}): Promise<str
   // Tests pin the agents' PATH to fake CLIs so they can never reach a real agent or spend usage.
   // Media and device tools (ffmpeg, adb, xcrun) are not agents and use the real PATH.
   if (process.env.SYNAPSE_TEST_PATH && !options.tools) return Promise.resolve(process.env.SYNAPSE_TEST_PATH);
+  if (process.platform === 'win32') return Promise.resolve(process.env.PATH ?? '');
   cachedPath ??= (async () => {
     const shell = process.env.SHELL || '/bin/zsh';
     const { stdout, code } = await run(
@@ -53,12 +54,19 @@ export function agentEnv(path: string): NodeJS.ProcessEnv {
   return env;
 }
 
+/** Runs a user-configured command line through the platform's shell. */
+export function shellCommand(command: string): [string, string[]] {
+  return process.platform === 'win32' ? [process.env.ComSpec ?? 'cmd.exe', ['/d', '/s', '/c', command]] : ['/bin/sh', ['-c', command]];
+}
+
+const EXTENSIONS = process.platform === 'win32' ? (process.env.PATHEXT ?? '.EXE;.CMD;.BAT').split(';').map((e) => e.toLowerCase()) : [''];
+
 /** Every distinct executable named `name` on the PATH, in PATH order, with its version. */
 export async function findExecutables(name: string, path: string): Promise<ExecutableInfo[]> {
   const seen = new Set<string>();
   const found: ExecutableInfo[] = [];
-  for (const dir of path.split(delimiter)) {
-    const candidate = join(dir, name);
+  for (const dir of path.split(delimiter).flatMap((d) => EXTENSIONS.map((ext) => [d, ext] as const))) {
+    const candidate = join(dir[0], name + dir[1]);
     try {
       accessSync(candidate, constants.X_OK);
     } catch {
