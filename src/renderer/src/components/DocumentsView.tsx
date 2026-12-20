@@ -103,7 +103,6 @@ export function DocumentsView() {
               </button>
               <RecorderPanel paneIds={[`doc-${doc.id}`]} name={doc.name} onArmedChange={setArmed} />
             </div>
-            <p className="hint">{t('doc.pinch')}</p>
             <div className={`preview-grid ${armed ? 'preview-grid--armed' : ''}`}>
               <PreviewPane key={doc.id} id={`doc-${doc.id}`} spec={{ url: encodeURI(`file://${doc.path}`), device, landscape, locale, colorScheme: 'light' }} reloadToken={0} label={doc.name} />
             </div>

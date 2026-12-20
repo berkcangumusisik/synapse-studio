@@ -50,7 +50,7 @@ require('http').createServer((q, r) => { r.setHeader('content-type', 'text/html;
 
   // Show the capture boundary first, then start.
   await p.getByRole('button', { name: '● Kaydet' }).click();
-  await expect(p.getByText('Kırmızı çerçeveli önizleme kaydedilecek.', { exact: false })).toBeVisible();
+  await expect(p.getByText('Çerçevedeki önizleme kaydedilecek.')).toBeVisible();
   await expect(p.locator('.preview-grid--armed')).toBeVisible();
   await p.screenshot({ path: join(SHOTS, '13-recording-armed-tr.png') });
   await p.getByRole('button', { name: 'Kaydı başlat' }).click();

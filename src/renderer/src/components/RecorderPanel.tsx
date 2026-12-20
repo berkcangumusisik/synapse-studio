@@ -157,7 +157,6 @@ export function RecorderPanel({ paneIds, name, onArmedChange }: { paneIds: strin
           <input type="checkbox" checked={touches} onChange={(e) => setTouches(e.target.checked)} />
           {t('rec.touches')}
         </label>
-        <span className="hint">{t('rec.audioOff')}</span>
         <button type="button" className="button button--primary button--small" onClick={() => void start()}>
           {t('rec.start')}
         </button>
@@ -365,7 +364,6 @@ export function DeviceRecorder({ target }: { target: DeviceTarget }) {
           >
             {t('rec.stop')}
           </button>
-          <span className="hint">{t('rec.segmentHint')}</span>
         </>
       )}
       {phase === 'saving' && <span className="working">{t('rec.saving')}</span>}

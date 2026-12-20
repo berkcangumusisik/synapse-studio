@@ -65,7 +65,6 @@ export function ExportView({ studio }: { studio: Studio }) {
             <dd>{formatNumber(Math.max(1, Math.round(draft.bytes / 1024)), locale)} KB</dd>
           </dl>
           {draft.format === 'html' && <p className="callout callout--warn">{t('exp.htmlNote')}</p>}
-          <p className="hint">{t('exp.languageHint')}</p>
         </section>
         <section className="card" aria-label={t('exp.findings')}>
           <h3>{t('exp.findings')}</h3>
@@ -192,7 +191,6 @@ export function ExportView({ studio }: { studio: Studio }) {
             <input className="input" value={title} onChange={(e) => setTitle(e.target.value)} />
           </label>
         </div>
-        <p className="hint">{t('exp.suggest')}</p>
         <p className="hint">{t('exp.languageHint')}</p>
         <button
           type="button"

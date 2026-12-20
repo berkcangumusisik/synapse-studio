@@ -119,7 +119,7 @@ test('offline HTML demo, PNG with crop and redaction, and document preview', asy
   await expect(findings).toContainText('E-posta');
   await findings.getByRole('checkbox', { name: 'Karart' }).check();
   await p.getByRole('button', { name: 'Karartmaları uygula' }).click();
-  await expect(p.getByText(/kendi istemci kodunu/)).toBeVisible();
+  await expect(p.getByText(/kendi istemci kodunu içerir/)).toBeVisible();
   await p.getByRole('button', { name: 'Kaydet…' }).click();
   await expect(p.getByText(/Kaydedildi:/)).toBeVisible({ timeout: 20000 });
   const html = readFileSync(htmlOut, 'utf8');

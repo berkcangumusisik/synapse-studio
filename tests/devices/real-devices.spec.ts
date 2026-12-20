@@ -59,7 +59,7 @@ test('boot a real Android emulator and iOS simulator, see them live, tap Android
   await ios.getByRole('button', { name: 'Başlat' }).click();
   await expect(ios).toContainText('çalışıyor', { timeout: 300000 });
   await expect(p.getByTestId('device-frame')).toBeVisible({ timeout: 60000 });
-  await expect(p.getByText(/desteklenen bir arayüzü yok/)).toBeVisible();
+  await expect(p.getByText(/Simulator penceresini kullanın/)).toBeVisible();
   await p.waitForTimeout(2000);
   await p.screenshot({ path: join(SHOTS, '18-ios-live-tr.png') });
   await ios.getByRole('button', { name: 'Kapat' }).click();

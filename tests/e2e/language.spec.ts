@@ -137,7 +137,7 @@ test('a non-subscription billing source blocks agents in the UI and sends nothin
   fakes.configure({ claude: { authStatus: { loggedIn: true, authMethod: 'console_api_key', apiProvider: 'firstParty' } } });
   const { app, page } = await launch();
   await page.getByRole('button', { name: /^Türkçe/ }).click();
-  await expect(page.getByTestId('agent-claude')).toContainText('API anahtarıyla faturalandırılıyor');
+  await expect(page.getByTestId('agent-claude')).toContainText('API anahtarıyla faturalandırılıyor; çalıştırılmaz');
   await page.getByRole('button', { name: 'Repo bağla' }).click();
   await page.getByRole('textbox', { name: 'Mesaj' }).fill('x');
   await page.getByRole('button', { name: 'Görev oluştur' }).click();
