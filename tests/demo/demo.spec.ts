@@ -27,11 +27,14 @@ async function overlayPreviews(app: ElectronApplication, page: Page) {
   });
   await page.evaluate((list) => {
     document.querySelectorAll('[data-demo-overlay]').forEach((el: Element) => el.remove());
+    // Clip to the scrolling area the previews live in, as the native views are.
+    const area = document.querySelector('.pv__stage, .proto-grid, .export__preview, .center__content')?.getBoundingClientRect();
     for (const s of list) {
       const img = document.createElement('img');
       img.dataset.demoOverlay = s.id;
       img.src = s.data;
-      Object.assign(img.style, { position: 'fixed', left: `${s.x}px`, top: `${s.y}px`, width: `${s.width}px`, height: `${s.height}px`, zIndex: '40', pointerEvents: 'none', borderRadius: '14px' });
+      const clip = area ? `inset(${Math.max(0, area.top - s.y)}px ${Math.max(0, s.x + s.width - area.right)}px ${Math.max(0, s.y + s.height - area.bottom)}px ${Math.max(0, area.left - s.x)}px round 18px)` : 'none';
+      Object.assign(img.style, { position: 'fixed', left: `${s.x}px`, top: `${s.y}px`, width: `${s.width}px`, height: `${s.height}px`, zIndex: '40', pointerEvents: 'none', borderRadius: '18px', clipPath: clip });
       document.body.appendChild(img);
     }
   }, shots);
@@ -54,6 +57,8 @@ test('README demo', async () => {
       .join('')}</body></html>`;
   fakes.configure({
     claude: {
+      planIntro: 'Reading EventList.tsx and types.ts to plan the change.',
+      doneText: 'Added filterEvents with a category type and wired it into the list.',
       plan: '1. Add a FilterBar component with category chips\n2. Wire it to EventList and keep the selection in the URL\n3. Add unit tests for the filter logic',
       writes: [{ path: 'src/filter.ts', content: "export type Category = 'music' | 'talks' | 'film';\n\nexport function filterEvents<T extends { category: Category }>(events: T[], active: Category | null): T[] {\n  return active ? events.filter((e) => e.category === active) : events;\n}\n" }],
       variantWrites: { A: [{ path: 'index.html', content: variant('A', '#d97757') }], B: [{ path: 'index.html', content: variant('B', '#5b6cf0') }] },
@@ -95,6 +100,10 @@ test('README demo', async () => {
   await p.getByRole('button', { name: 'Choose local folder…' }).click();
   await pause();
   // Open a file: VS Code colours and Seti icons.
+  // The demo machine has node but not npm on the sealed PATH.
+  const tests = p.getByRole('textbox', { name: /^Test command/ });
+  await tests.fill(`node -e "console.log('12 tests passed')"`);
+  await p.getByRole('button', { name: 'Save' }).click();
   await p.getByRole('button', { name: 'src', exact: true }).click();
   await pause(500);
   await p.getByRole('button', { name: 'EventList.tsx' }).click();

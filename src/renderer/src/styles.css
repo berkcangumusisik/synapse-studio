@@ -1877,3 +1877,10 @@ input[type='checkbox'] { accent-color: var(--accent); }
 /* Recorder: steady widths so controls do not move while the timer runs; the toolbar wraps instead of scrolling. */
 .recorder, .recorder * { font-variant-numeric: tabular-nums; }
 .pv__bar { flex-wrap: wrap; height: auto; min-height: 44px; padding-top: 7px; padding-bottom: 7px; overflow: visible; }
+
+/* Device bezel drawn around the native preview's rectangle; the pane itself stays transparent. */
+.pv .preview-pane, .proto-card .preview-pane { position: relative; display: grid; place-items: center; background: none; border: 0; box-shadow: none; border-radius: 0; margin: 0; }
+.preview-pane__device { border-radius: 18px; background: #0b0b0d; box-shadow: 0 0 0 8px #0b0b0d, 0 0 0 9px #2c2c33, 0 30px 70px rgb(0 0 0 / 55%); }
+.preview-pane__device--desktop { border-radius: 8px; box-shadow: 0 0 0 1px #2c2c33, 0 30px 70px rgb(0 0 0 / 45%); }
+.proto-card--chosen .preview-pane__device { box-shadow: 0 0 0 8px #0b0b0d, 0 0 0 10px var(--ok-text), 0 30px 70px rgb(0 0 0 / 55%); }
+.proto-card--chosen .preview-pane { box-shadow: none; }
