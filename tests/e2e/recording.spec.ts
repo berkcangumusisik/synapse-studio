@@ -80,7 +80,7 @@ require('http').createServer((q, r) => { r.setHeader('content-type', 'text/html;
   await p.waitForTimeout(8000); // detail screen
   await p.getByRole('button', { name: 'Kaydı durdur' }).click();
   await expect(p.getByTestId('rec-video')).toBeVisible();
-  await expect(p.getByTestId('rec-length')).toContainText(/Uzunluk: (19|2\d)/, { timeout: 15000 });
+  await expect(p.getByTestId('rec-length')).toContainText(/Süre: (19|2\d)/, { timeout: 15000 });
   await p.screenshot({ path: join(SHOTS, '14-recording-review-tr.png') });
   await p.getByRole('button', { name: 'MP4 olarak kaydet…' }).click();
   await expect(p.getByText(/Kaydedildi:/)).toBeVisible({ timeout: 60000 });

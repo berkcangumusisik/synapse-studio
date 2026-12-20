@@ -38,14 +38,14 @@ test('index, search, memory and workstreams', async () => {
   await page.getByRole('button', { name: 'Repolarda ara' }).click();
   await expect(page.getByText('Sonuç yok.')).toBeVisible();
 
-  await page.getByRole('button', { name: 'Haritayı çıkar' }).click();
+  await page.getByRole('button', { name: 'Harita oluştur' }).click();
   await expect(page.getByTestId('map-counts')).toContainText('sembol');
   await page.getByRole('button', { name: 'Denetle', exact: true }).click();
   await page.getByRole('combobox', { name: 'Repo' }).last().selectOption({ label: repo.split('/').pop()! });
   await page.getByRole('textbox', { name: 'Not' }).fill('Bileşen adları PascalCase olsun.');
   await page.getByRole('button', { name: 'Ekle' }).click();
   await expect(page.locator('.memory')).toContainText('Bileşen adları PascalCase olsun.');
-  await page.getByRole('button', { name: 'Yedeği dışa aktar' }).click();
+  await page.getByRole('button', { name: 'Yedek al' }).click();
   await expect(page.getByText(/Yedek kaydedildi/)).toBeVisible();
   expect(existsSync(backup)).toBe(true);
   expect(readFileSync(backup, 'utf8')).toContain('PascalCase');
