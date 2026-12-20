@@ -522,5 +522,7 @@
   "office.thinking": "Thinking",
   "office.reviewing": "Reviewing",
   "office.testing": "Checking",
-  "office.waiting": "Waiting for you"
+  "office.waiting": "Waiting for you",
+  "office.activeCount": "{count, plural, =0 {Nobody working} other {# active}}",
+  "office.noTask": "No task"
 }

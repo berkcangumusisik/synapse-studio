@@ -522,5 +522,7 @@
   "office.thinking": "Düşünüyor",
   "office.reviewing": "Review ediyor",
   "office.testing": "Kontrol ediyor",
-  "office.waiting": "Sizi bekliyor"
+  "office.waiting": "Sizi bekliyor",
+  "office.activeCount": "{count, plural, =0 {Kimse çalışmıyor} other {# aktif}}",
+  "office.noTask": "Görev yok"
 }
