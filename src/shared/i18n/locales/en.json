@@ -492,5 +492,13 @@
   "l10n.kind.casing": "Casing",
   "l10n.kind.format": "Date/currency",
   "l10n.kind.rtl": "RTL",
-  "l10n.kind.parse": "Parse error"
+  "l10n.kind.parse": "Parse error",
+  "visual.baseline": "Save baseline",
+  "visual.compare": "Compare",
+  "visual.saved": "Baseline saved.",
+  "visual.noBaseline": "Save a baseline first.",
+  "visual.changed": "{percent}% changed",
+  "visual.sizeChanged": "Size changed.",
+  "visual.diffImage": "Difference image",
+  "visual.same": "No change"
 }

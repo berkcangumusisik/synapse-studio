@@ -492,5 +492,13 @@
   "l10n.kind.casing": "Büyük/küçük harf",
   "l10n.kind.format": "Tarih/para",
   "l10n.kind.rtl": "RTL",
-  "l10n.kind.parse": "Okunamadı"
+  "l10n.kind.parse": "Okunamadı",
+  "visual.baseline": "Referans kaydet",
+  "visual.compare": "Karşılaştır",
+  "visual.saved": "Referans kaydedildi.",
+  "visual.noBaseline": "Önce referans kaydedin.",
+  "visual.changed": "%{percent} değişti",
+  "visual.sizeChanged": "Boyut değişti.",
+  "visual.diffImage": "Fark görüntüsü",
+  "visual.same": "Değişiklik yok"
 }

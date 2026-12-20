@@ -12,6 +12,10 @@ import { Exporter } from './exporter';
 import { Documents } from './documents';
 import { Recorder } from './recorder';
 import { DeviceHub } from './devices';
+import { compareBitmaps } from './visual-diff';
+import { nativeImage } from 'electron';
+import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, writeFileSync as writeFileSyncNode } from 'node:fs';
 import { session } from 'electron';
 import { execFile } from 'node:child_process';
 import { copyFileSync, readFileSync } from 'node:fs';
@@ -212,6 +216,36 @@ function registerIpc(): void {
   });
   ipcMain.handle('devices:input', async (event, device: DeviceInfo, input: DeviceInput) => (trusted(event), deviceHub.input(device, input)));
   ipcMain.handle('devices:locale', async (event, device: DeviceInfo, locale: string) => (trusted(event), deviceHub.setLocale(device, String(locale))));
+
+  // Visual regression: baselines are app-owned PNGs keyed by source, device, locale and theme.
+  const baselinePath = (key: string) => join(appFolder('visual'), `${createHash('sha256').update(String(key)).digest('hex').slice(0, 24)}.png`);
+  ipcMain.handle('visual:baseline', async (event, id: string, key: string) => {
+    trusted(event);
+    const png = await previews.capture(String(id));
+    if (!png) return false;
+    mkdirSync(appFolder('visual'), { recursive: true });
+    writeFileSyncNode(baselinePath(key), png);
+    return true;
+  });
+  ipcMain.handle('visual:compare', async (event, id: string, key: string) => {
+    trusted(event);
+    const file = baselinePath(key);
+    if (!existsSync(file)) return { missing: true };
+    const png = await previews.capture(String(id));
+    if (!png) return { missing: true };
+    // Both decoded the same way (scale factor 1), so sizes are compared in pixels.
+    const base = nativeImage.createFromBuffer(readFileSync(file), { scaleFactor: 1 });
+    let now = nativeImage.createFromBuffer(png, { scaleFactor: 1 });
+    const b = base.getSize();
+    const c = now.getSize();
+    // The preview may be drawn a few pixels larger or smaller (panel layout): same aspect ratio is rescaled.
+    if ((b.width !== c.width || b.height !== c.height) && Math.abs(b.width / b.height - c.width / c.height) < 0.01) now = now.resize({ width: b.width, height: b.height, quality: 'best' });
+    const { width, height } = now.getSize();
+    if (b.width !== width || b.height !== height) return { missing: false, sameSize: false, percent: 100, changed: width * height, image: null };
+    const result = compareBitmaps(base.toBitmap({ scaleFactor: 1 }), now.toBitmap({ scaleFactor: 1 }), width, height, 40);
+    const image = result.overlay ? nativeImage.createFromBitmap(result.overlay, { width, height, scaleFactor: 1 }).toDataURL() : null;
+    return { missing: false, sameSize: result.sameSize, percent: result.percent, changed: result.changed, image };
+  });
 
   // Memory backup: saved where the user chooses; nothing else is written.
   ipcMain.handle('app:exportMemory', async (event) => {

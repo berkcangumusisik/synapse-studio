@@ -68,6 +68,10 @@ const api: SynapseApi = {
     input: (device, input) => ipcRenderer.invoke('devices:input', device, input),
     locale: (device, locale) => ipcRenderer.invoke('devices:locale', device, locale),
   },
+  visual: {
+    baseline: (id, key) => ipcRenderer.invoke('visual:baseline', id, key),
+    compare: (id, key) => ipcRenderer.invoke('visual:compare', id, key),
+  },
   preview: {
     open: (id, spec) => ipcRenderer.invoke('preview:open', id, spec),
     update: (id, spec, reload) => ipcRenderer.invoke('preview:update', id, spec, reload),

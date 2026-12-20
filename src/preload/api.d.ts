@@ -49,6 +49,10 @@ export interface SynapseApi {
     input(device: DeviceInfo, input: DeviceInput): Promise<void>;
     locale(device: DeviceInfo, locale: string): Promise<void>;
   };
+  visual: {
+    baseline(id: string, key: string): Promise<boolean>;
+    compare(id: string, key: string): Promise<{ missing: boolean; sameSize?: boolean; percent?: number; changed?: number; image?: string | null }>;
+  };
   preview: {
     open(id: string, spec: PreviewSpec): Promise<void>;
     update(id: string, spec: PreviewSpec, reload: boolean): Promise<void>;

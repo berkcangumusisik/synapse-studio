@@ -78,6 +78,16 @@ test('dev server preview: device, locale, theme, side by side, isolation and scr
   await capturePreview(app, 'preview-0', join(SHOTS, '09b-preview-locale-de-dark.png'));
   await capturePreview(app, 'preview-1', join(SHOTS, '09c-preview-locale-en-dark.png'));
 
+  // Visual regression: baseline, unchanged compare, then a change is detected.
+  await page.getByRole('button', { name: 'Referans kaydet' }).first().click();
+  await expect(page.getByTestId('visual-0')).toHaveText('Referans kaydedildi.');
+  await page.getByRole('button', { name: 'Karşılaştır' }).first().click();
+  await expect(page.getByTestId('visual-0')).toHaveText('Değişiklik yok');
+  await inPreview(app, 'preview-0', 'document.querySelector("h1").textContent = "Değişti"; document.body.style.background = "#ff8800"');
+  await page.getByRole('button', { name: 'Karşılaştır' }).first().click();
+  await expect(page.getByTestId('visual-0')).toHaveText(/^%\d+(,\d+)? değişti$/);
+  await expect(page.getByRole('img', { name: 'Fark görüntüsü' })).toBeVisible();
+
   await page.getByRole('button', { name: 'Ekran görüntüsü' }).first().click();
   await expect(page.getByText(/Kaydedildi:/)).toBeVisible();
   expect(statSync(shot).size).toBeGreaterThan(1000);

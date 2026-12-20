@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { PreviewSpec, VariantKey } from '@shared/preview';
 import { DEVICES } from '@shared/preview';
+import { formatNumber } from '@shared/i18n';
 import { useI18n } from '../i18n';
 import type { Studio } from '../studio';
 import { PreviewPane } from './PreviewPane';
@@ -11,7 +12,7 @@ import type { DeviceInfo } from '@shared/recording';
 type Source = { kind: 'server'; repoId: string } | { kind: 'prototype'; setId: string; key: VariantKey } | { kind: 'device'; id: string } | null;
 
 export function PreviewView({ studio }: { studio: Studio }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const [source, setSource] = useState<Source>(null);
   const [device, setDevice] = useState('phone');
   const [landscape, setLandscape] = useState(false);
@@ -23,6 +24,7 @@ export function PreviewView({ studio }: { studio: Studio }) {
   const [reloadToken, setReloadToken] = useState(0);
   const [url, setUrl] = useState<string | null>(null);
   const [saved, setSaved] = useState<string | null>(null);
+  const [visual, setVisual] = useState<Record<number, { text: string; image?: string | null }>>({});
   const [armed, setArmed] = useState(false);
   const [devices, setDevices] = useState<DeviceInfo[] | null>(null);
   const [booting, setBooting] = useState<string | null>(null);
@@ -228,7 +230,43 @@ export function PreviewView({ studio }: { studio: Studio }) {
                   >
                     {t('preview.screenshot')}
                   </button>
+                  <button
+                    type="button"
+                    className="button button--small"
+                    onClick={async () => {
+                      await window.synapse.visual.baseline(`preview-${i}`, JSON.stringify([url, spec.device, spec.landscape, spec.locale, spec.colorScheme]));
+                      setVisual((v) => ({ ...v, [i]: { text: t('visual.saved') } }));
+                    }}
+                  >
+                    {t('visual.baseline')}
+                  </button>
+                  <button
+                    type="button"
+                    className="button button--small"
+                    onClick={async () => {
+                      const r = await window.synapse.visual.compare(`preview-${i}`, JSON.stringify([url, spec.device, spec.landscape, spec.locale, spec.colorScheme]));
+                      setVisual((v) => ({
+                        ...v,
+                        // Below 0.5% is resampling noise from a slightly different panel size.
+                        [i]: r.missing
+                          ? { text: t('visual.noBaseline') }
+                          : !r.sameSize
+                            ? { text: t('visual.sizeChanged') }
+                            : (r.percent ?? 0) < 0.5
+                              ? { text: t('visual.same') }
+                              : { text: t('visual.changed', { percent: formatNumber(r.percent ?? 0, locale) }), image: r.image },
+                      }));
+                    }}
+                  >
+                    {t('visual.compare')}
+                  </button>
+                  {visual[i] && (
+                    <span className="hint" data-testid={`visual-${i}`}>
+                      {visual[i]!.text}
+                    </span>
+                  )}
                 </figcaption>
+                {visual[i]?.image && <img className="visual-diff" src={visual[i]!.image!} alt={t('visual.diffImage')} />}
                 <PreviewPane id={`preview-${i}`} spec={spec} reloadToken={reloadToken} label={t('preview.paneLabel', { locale: spec.locale })} />
               </figure>
             ))}
