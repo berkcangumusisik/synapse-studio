@@ -10,12 +10,14 @@ import { RecorderPanel } from './RecorderPanel';
 import { DeviceScreen } from './DeviceScreen';
 import { buildCommand, MobileStage, type BuildPrompt } from './MobileStage';
 import type { MobileApp } from '@shared/mobile';
+import type { OpenFile } from '../editor';
+import { AppErrorsPanel, fixMessage } from './AppErrorsPanel';
 import { Icon } from './Icon';
 import type { DeviceInfo } from '@shared/recording';
 
 type Source = { kind: 'server'; repoId: string } | { kind: 'prototype'; setId: string; key: VariantKey } | { kind: 'device'; id: string; /** Whose app is open on it. */ repoId?: string } | null;
 
-export function PreviewView({ studio, onRunInTerminal }: { studio: Studio; onRunInTerminal: (repoId: string, command: string) => void }) {
+export function PreviewView({ studio, onRunInTerminal, onOpenFile, onShowChat }: { studio: Studio; onRunInTerminal: (repoId: string, command: string) => void; onOpenFile: (file: OpenFile) => void; onShowChat: () => void }) {
   const { t, locale } = useI18n();
   const [source, setSource] = useState<Source>(null);
   const [device, setDevice] = useState('phone');
@@ -57,6 +59,7 @@ export function PreviewView({ studio, onRunInTerminal }: { studio: Studio; onRun
     return () => clearInterval(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [appRepoId, isMobile, studio.servers[appRepoId ?? '']?.state]);
+  const watchErrors = (target: DeviceInfo, repoId: string) => studio.call('errors.watch', { repoId, device: { kind: target.kind, name: target.name } });
   /** Makes sure the project's bundler runs, then opens the app; asks to build it when it is not installed. */
   const openApp = async (target: DeviceInfo, repoId: string) => {
     setOpening(true);
@@ -74,7 +77,12 @@ export function PreviewView({ studio, onRunInTerminal }: { studio: Studio; onRun
       }
       const result = await window.synapse.devices.runApp(target.id, repoId);
       if (result === 'no_metro') throw new Error('no_metro');
-      if (result === 'opened') return setPrompt(null);
+      if (result === 'opened') {
+        setPrompt(null);
+        // The app was just restarted, so no other debugger is connected to it now.
+        await watchErrors(target, repoId);
+        return;
+      }
       const command = app && buildCommand(app, target);
       if (!command) throw new Error('launch_failed');
       setPrompt({ device: target, command });
@@ -291,7 +299,26 @@ export function PreviewView({ studio, onRunInTerminal }: { studio: Studio; onRun
             <p className="hint">{t('dev.booting')}</p>
           </div>
         ) : realDevice ? (
-          <DeviceScreen device={realDevice} />
+          isMobile ? (
+            <div className="device-errors">
+              <DeviceScreen device={realDevice} />
+              <AppErrorsPanel
+                watch={studio.appErrors[mobile.repoId] ?? null}
+                onWatch={mobile.app.framework === 'flutter' ? null : () => void watchErrors(realDevice, mobile.repoId)}
+                onOpenFile={onOpenFile}
+                onDismiss={(id) => void studio.call('errors.dismiss', { repoId: mobile.repoId, id })}
+                onFix={(error) => {
+                  onShowChat();
+                  void studio.startChat(fixMessage(t, error, realDevice.name), [mobile.repoId], 'ask', 'balanced', 'mobile').then((started) => {
+                    // If the same error happens again it comes back, so an error that stays away is fixed.
+                    if (started) void studio.call('errors.dismiss', { repoId: mobile.repoId, id: error.id });
+                  });
+                }}
+              />
+            </div>
+          ) : (
+            <DeviceScreen device={realDevice} />
+          )
         ) : serverRepo && isMobile ? (
           <MobileStage
             app={mobile.app}

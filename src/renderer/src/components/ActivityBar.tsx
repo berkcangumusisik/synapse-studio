@@ -22,6 +22,7 @@ export function ActivityBar({ studio, tab, side, navigatorOpen, onToggleNavigato
   const { t } = useI18n();
   const shown = VIEWS;
   const pending = studio.tasks.filter((task) => PENDING_STATES.includes(task.state)).length;
+  const appErrors = Object.values(studio.appErrors).reduce((n, w) => n + w.errors.length, 0);
   const onKeyDown = (event: KeyboardEvent) => {
     const index = shown.findIndex((v) => v.id === tab);
     const delta = event.key === 'ArrowDown' ? 1 : event.key === 'ArrowUp' ? -1 : 0;
@@ -38,7 +39,7 @@ export function ActivityBar({ studio, tab, side, navigatorOpen, onToggleNavigato
       </button>
       <div role="tablist" aria-orientation="vertical" aria-label={t('center.tabs')} className="activity__tabs" onKeyDown={onKeyDown}>
         {shown.map((view) => {
-          const label = t(view.label);
+          const label = view.id === 'preview' && appErrors > 0 ? `${t(view.label)} · ${t('errors.badge', { count: appErrors })}` : t(view.label);
           const selected = tab === view.id;
           return (
             <button
@@ -55,6 +56,7 @@ export function ActivityBar({ studio, tab, side, navigatorOpen, onToggleNavigato
               onClick={() => onTab(view.id)}
             >
               <Icon name={view.icon} size={22} />
+              {view.id === 'preview' && appErrors > 0 && <span className="activity__badge activity__badge--error">{appErrors > 99 ? '99+' : appErrors}</span>}
             </button>
           );
         })}

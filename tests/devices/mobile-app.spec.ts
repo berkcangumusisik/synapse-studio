@@ -41,17 +41,31 @@ UIApplicationMain(CommandLine.argc, CommandLine.unsafeArgv, nil, NSStringFromCla
 
 test('an Expo project opens as its own app, not as a web page', async () => {
   const mini = buildApp();
+  const fakes = createFakeAgents();
+  fakes.configure({ claude: { writes: [{ path: 'src/price.ts', content: 'export const total = (items: any[]) =>\n  items.reduce((n, i) => n + (i.price?.amount ?? 0), 0);\n' }], doneText: 'Eksik fiyat artık 0 sayılıyor.' } });
   const repo = createRepo('mobile');
   writeFileSync(join(repo, 'package.json'), JSON.stringify({ name: 'mobile', dependencies: { expo: '~54', 'react-native': '0.81', 'expo-dev-client': '~6' } }));
   mkdirSync(join(repo, 'ios/Mini.xcodeproj'), { recursive: true });
   writeFileSync(join(repo, 'ios/Mini.xcodeproj/project.pbxproj'), `PRODUCT_BUNDLE_IDENTIFIER = ${BUNDLE};\n`);
-  // Stands in for Metro: answers /status for this project only.
-  writeFileSync(join(repo, 'metro.js'), `require('http').createServer((q, r) => { r.setHeader('X-React-Native-Project-Root', __dirname); r.end('packager-status:running'); }).listen(${PORT}, '127.0.0.1', () => console.log('Waiting on http://localhost:${PORT}'));`);
+  mkdirSync(join(repo, 'src'));
+  writeFileSync(join(repo, 'src/price.ts'), 'export const total = (items: any[]) =>\n  items.reduce((n, i) => n + i.price.amount, 0);\n');
+  // Stands in for Metro: names its project, lists the app on the simulator and passes one crash on.
+  writeFileSync(
+    join(repo, 'metro.js'),
+    `const { WebSocketServer } = require(${JSON.stringify(join(process.cwd(), 'node_modules/ws'))});
+const server = require('http').createServer((q, r) => {
+  r.setHeader('X-React-Native-Project-Root', __dirname);
+  if (q.url === '/json/list') return r.end(JSON.stringify([{ deviceName: 'iPhone 17e', webSocketDebuggerUrl: 'ws://localhost:${PORT}/inspector/debug?device=a&page=1' }]));
+  if (q.url === '/symbolicate') return r.end(JSON.stringify({ stack: [{ file: __dirname + '/src/price.ts', lineNumber: 2, methodName: 'total' }] }));
+  r.end('packager-status:running');
+}).listen(${PORT}, '127.0.0.1', () => console.log('Waiting on http://localhost:${PORT}'));
+new WebSocketServer({ server }).on('connection', (s) => s.on('message', () => s.send(JSON.stringify({ method: 'Runtime.exceptionThrown', params: { exceptionDetails: { text: 'Uncaught', exception: { description: "TypeError: Cannot read property 'amount' of undefined\\n    at total (http://127.0.0.1:${PORT}/index.bundle:9:9)" } } } }))));`,
+  );
 
   const sims = JSON.parse(simctl('list', 'devices', 'available', '-j')) as { devices: Record<string, { udid: string; name: string; state: string }[]> };
   const off = Object.entries(sims.devices).filter(([os]) => /iOS/.test(os)).flatMap(([, list]) => list).find((d) => /^iPhone \d+e$/.test(d.name) && d.state === 'Shutdown')!;
   const userData = mkdtempSync(join(tmpdir(), 'synapse-dev-'));
-  const app = await electron.launch({ args: ['.'], env: { PATH: process.env.PATH ?? '', HOME: process.env.HOME ?? '', SYNAPSE_USER_DATA: userData, SYNAPSE_TEST_QUIET: '1', SYNAPSE_TEST_PATH: createFakeAgents().path, SYNAPSE_TEST_PICK_FOLDER: repo } });
+  const app = await electron.launch({ args: ['.'], env: { PATH: process.env.PATH ?? '', HOME: process.env.HOME ?? '', SYNAPSE_USER_DATA: userData, SYNAPSE_TEST_QUIET: '1', SYNAPSE_TEST_PATH: fakes.path, SYNAPSE_TEST_PICK_FOLDER: repo } });
   try {
     const p = await app.firstWindow();
     await p.setViewportSize({ width: 1440, height: 900 });
@@ -86,6 +100,21 @@ test('an Expo project opens as its own app, not as a web page', async () => {
     await p.waitForTimeout(3000);
     await p.screenshot({ path: join('test-results', 'screenshots', '42-mobile-live-tr.png') });
     await expect(p.getByRole('button', { name: 'Uygulamayı yeniden aç' })).toBeEnabled();
+
+    // The app's crash appears with its place in the code; one click has it fixed, with permission as always.
+    const errors = p.getByRole('complementary', { name: 'Uygulama hataları' });
+    await expect(errors).toContainText("Cannot read property 'amount' of undefined", { timeout: 20_000 });
+    await expect(errors).toContainText('src/price.ts:2');
+    await expect(p.getByRole('tab', { name: 'Önizleme · 1 uygulama hatası' })).toBeVisible();
+    await p.screenshot({ path: join('test-results', 'screenshots', '43-app-error-tr.png') });
+    await errors.getByRole('button', { name: 'Düzelttir' }).click();
+    await expect(p.getByRole('button', { name: 'Evet', exact: true })).toBeVisible({ timeout: 20_000 });
+    expect(readFileSync(join(repo, 'src/price.ts'), 'utf8')).toContain('i.price.amount');
+    expect(String(fakes.calls().find((c) => c.kind === 'turn')!.text)).toBe("TypeError: Cannot read property 'amount' of undefined\n\nBu hata uygulama iPhone 17e üzerinde çalışırken oluştu. Nedenini bul ve düzelt.\n\nYer: src/price.ts:2");
+    await p.screenshot({ path: join('test-results', 'screenshots', '44-app-error-fix-tr.png') });
+    await p.getByRole('button', { name: 'Evet', exact: true }).click();
+    await expect(p.getByText('Eksik fiyat artık 0 sayılıyor.')).toBeVisible();
+    expect(readFileSync(join(repo, 'src/price.ts'), 'utf8')).toContain('?? 0');
   } finally {
     try { simctl('uninstall', off.udid, BUNDLE); } catch { /* never installed */ }
     await app.close(); // shuts down only the simulator Synapse started

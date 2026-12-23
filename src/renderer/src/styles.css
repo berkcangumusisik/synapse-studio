@@ -2456,3 +2456,34 @@ input[type='checkbox'] { accent-color: var(--accent); }
 .mobile__name { flex: 1; min-width: 0; font-weight: 500; color: var(--text-strong); }
 .mobile__name small { display: block; font-size: var(--text-xs); font-weight: 400; color: var(--text-faint); }
 .mobile__devices .button { height: 30px; }
+
+/* App errors next to the device */
+.pv__stage:has(> .device-errors) { padding: 0; }
+.device-errors { width: 100%; height: 100%; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 300px; }
+.device-errors > .device-screen { min-width: 0; overflow: auto; }
+.errors { display: flex; flex-direction: column; min-height: 0; overflow-y: auto; border-left: 1px solid var(--island-line); background: var(--island); }
+.errors__head { display: flex; align-items: center; gap: 8px; padding: 16px 12px 0 16px; }
+.errors__head h3 { font-size: var(--text-md); font-weight: 600; color: var(--text-strong); }
+.errors__count { flex: none; padding: 0 6px; border-radius: 9px; background: var(--error-bg); color: var(--error-text); font: 600 var(--text-xs)/18px var(--font-ui); }
+.errors__state { display: flex; align-items: center; gap: 8px; padding: 4px 16px 12px; font-size: var(--text-sm); color: var(--text-faint); }
+.errors__start { display: grid; gap: 8px; justify-items: start; padding: 0 16px 16px; }
+.errors__none { display: flex; align-items: center; gap: 8px; padding: 4px 16px; color: var(--ok-text); }
+.errors__list { list-style: none; display: grid; gap: 8px; margin: 0; padding: 0 12px 16px; }
+.error-card { display: grid; gap: 8px; min-width: 0; padding: 12px; border-radius: 12px; background: var(--bg-raised); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--error-text) 28%, transparent); }
+.error-card__title { color: var(--text-strong); font-weight: 500; overflow-wrap: anywhere; user-select: text; }
+.error-card__title .errors__count { margin-left: 8px; }
+.error-card__place { display: flex; align-items: center; gap: 6px; min-width: 0; padding: 0; border: 0; background: none; color: var(--text-muted); font: var(--text-sm) var(--font-mono); text-align: left; }
+.error-card__place span:last-child { min-width: 0; overflow-wrap: anywhere; }
+.error-card__place:hover, .error-card details button:hover { color: var(--text-strong); text-decoration: underline; }
+.error-card details { min-width: 0; font-size: var(--text-sm); color: var(--text-faint); }
+.error-card pre { margin: 6px 0; padding: 8px 10px; max-height: 220px; overflow: auto; border-radius: 8px; background: var(--canvas); font: 11.5px/1.5 var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+.error-card details ul { list-style: none; margin: 6px 0 0; padding: 0; }
+.error-card details button { padding: 1px 0; border: 0; background: none; color: var(--text-muted); font: 11.5px/1.5 var(--font-mono); text-align: left; overflow-wrap: anywhere; }
+.error-card details button span { color: var(--text-faint); }
+.error-card__actions { display: flex; gap: 4px; }
+.activity__badge--error { background: var(--error-text); color: #1b0a07; }
+
+/* Long titles and lines shorten inside the chat instead of widening it */
+.chat .timeline { grid-template-columns: minmax(0, 1fr); }
+.chat .timeline__header { min-width: 0; }
+.chat .timeline > * { min-width: 0; }

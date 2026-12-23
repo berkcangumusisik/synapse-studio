@@ -96,5 +96,12 @@ test('chat with a developer and decide on each edit', async () => {
   await p.getByRole('tab', { name: 'Diff', exact: true }).click();
   await expect(p.locator('.diff-file')).toHaveCount(1);
   await p.screenshot({ path: join('test-results', 'screenshots', '30-chat-tr.png') });
+  // Long titles and long lines of code stay inside the panel instead of pushing it out of its place.
+  fakes.configure(file(`export const a = '${'x'.repeat(400)}';\n`));
+  await p.getByRole('button', { name: 'Yeni sohbet' }).click();
+  await box.fill(`Uzun başlık ${'kelime '.repeat(30)}`);
+  await box.press('Enter');
+  await expect(p.getByRole('button', { name: 'Evet', exact: true })).toBeVisible();
+  expect(await p.locator('.chat__scroll').evaluate((el) => [el.scrollLeft, el.scrollWidth - el.clientWidth])).toEqual([0, 0]);
   await app.close();
 });

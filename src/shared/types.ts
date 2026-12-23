@@ -34,6 +34,7 @@ import type { EditDecision, Repository, RepoDiff, Task, TaskEvent } from './task
 import type { IndexStatus, L10nReport, Memory, MemoryKind, ProjectMap, SearchHit, TextQuery, TextSearchResult } from './project';
 import type { DevServerStatus, PrototypeSet, VariantKey } from './preview';
 import type { MobileApp } from './mobile';
+import type { AppErrorWatch } from './app-errors';
 import type { ExportItem, ExportSection } from './export';
 import type { ChatPermission, DeveloperRole, Preset, TaskMode } from './modes';
 
@@ -92,6 +93,11 @@ export interface CoreMethods {
   'servers.list': { params: undefined; result: DevServerStatus[] };
   'servers.start': { params: { repoId: string }; result: DevServerStatus };
   'servers.stop': { params: { repoId: string }; result: null };
+  'errors.list': { params: undefined; result: AppErrorWatch[] };
+  /** Listens to the app on this device; takes the app's only debugger connection. */
+  'errors.watch': { params: { repoId: string; device: { kind: 'ios' | 'android'; name: string } }; result: AppErrorWatch | null };
+  'errors.stop': { params: { repoId: string }; result: null };
+  'errors.dismiss': { params: { repoId: string; id: string | null }; result: null };
   'mobile.detect': { params: { repoId: string }; result: MobileApp | null };
   'locales.detect': { params: { repoId: string }; result: string[] };
   'l10n.audit': { params: { repoId: string }; result: L10nReport };
@@ -134,7 +140,7 @@ export const CORE_METHODS: readonly CoreMethod[] = [
   'tasks.cancel', 'tasks.acceptFindings', 'tasks.diff', 'tasks.resume', 'tasks.choosePlan',
   'chat.start', 'chat.send', 'chat.stop', 'chat.answer', 'chat.options', 'chat.review', 'chat.proposal', 'chat.rewind', 'tasks.comment', 'index.status', 'index.update', 'index.search', 'search.text',
   'memory.list', 'memory.create', 'memory.update', 'memory.confirm', 'memory.delete', 'servers.list', 'servers.start',
-  'servers.stop', 'mobile.detect', 'locales.detect', 'l10n.audit', 'project.map', 'files.list', 'files.read', 'files.write', 'files.paths', 'prototypes.list', 'prototypes.create', 'prototypes.generate', 'prototypes.regenerate',
+  'servers.stop', 'mobile.detect', 'errors.list', 'errors.watch', 'errors.stop', 'errors.dismiss', 'locales.detect', 'l10n.audit', 'project.map', 'files.list', 'files.read', 'files.write', 'files.paths', 'prototypes.list', 'prototypes.create', 'prototypes.generate', 'prototypes.regenerate',
   'prototypes.combine', 'prototypes.note', 'prototypes.choose', 'prototypes.stop', 'prototypes.delete', 'prototypes.entry',
 ];
 
@@ -142,7 +148,7 @@ export function isCoreMethod(value: unknown): value is CoreMethod {
   return typeof value === 'string' && (CORE_METHODS as readonly string[]).includes(value);
 }
 
-export type CoreEventTopic = 'agents' | 'limits' | 'task' | 'task_event' | 'chat_delta' | 'terminal' | 'index' | 'memory' | 'servers' | 'prototypes';
+export type CoreEventTopic = 'agents' | 'limits' | 'task' | 'task_event' | 'chat_delta' | 'terminal' | 'index' | 'memory' | 'servers' | 'prototypes' | 'app_errors';
 
 export interface CoreEventMessage {
   kind: 'event';

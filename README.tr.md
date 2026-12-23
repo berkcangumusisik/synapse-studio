@@ -59,6 +59,8 @@ kanıtı gösterir. Her şey kendi bilgisayarınızda, zaten kullandığınız r
   gösterilir ve dev server'ınız içlerinde açılır.
 - Expo, React Native ve Flutter projeleri simülatörde ya da emülatörde kendi uygulaması olarak açılır ve zaten çalışan
   Metro'nuza bağlanır. Uygulama yüklü değilse tek tıkla terminalinizde derlenir.
+- Uygulama hata verince hata, kodunuzdaki yeriyle birlikte cihazın yanında görünür. Tek tıkla düzelttirirsiniz, her
+  düzenleme yine onayınızı bekler. Loglar bilgisayarınızda kalır, yalnızca seçtiğiniz hata gönderilir.
 - Karşılaştırıp not alabileceğiniz, D'de birleştirip göreve çevirebileceğiniz üç yapay zekâ prototipi (A, B, C).
 - Önizleme ve cihazların H.264 MP4 kaydı; kaydetmeden önce gizlilik taraması yapılan PNG, PDF ve çevrimdışı HTML dışa aktarma.
 

@@ -114,7 +114,7 @@ export function CenterArea({ tab: active, view: lastView, onTab, store, editorRe
             />
           ))}
         {active === 'project' && <ProjectView studio={studio} onOpenFile={openInEditor} />}
-        {active === 'preview' && <PreviewView studio={studio} onRunInTerminal={onRunInTerminal} />}
+        {active === 'preview' && <PreviewView studio={studio} onRunInTerminal={onRunInTerminal} onOpenFile={openInEditor} onShowChat={onUseForTask} />}
         {active === 'export' && <ExportView studio={studio} />}
         {active === 'documents' && <DocumentsView />}
         {active === 'office' && <OfficeView studio={studio} />}

@@ -8,6 +8,7 @@ import type { IndexStatus, Memory } from '@shared/project';
 import type { ChatPermission, DeveloperRole, Preset, TaskMode } from '@shared/modes';
 import { streamKey } from './office';
 import type { DevServerStatus, PrototypeSet } from '@shared/preview';
+import type { AppErrorWatch } from '@shared/app-errors';
 
 const MAX_TERMINAL = 200_000;
 
@@ -26,6 +27,8 @@ export interface Studio {
   /** Latest event of every task, for views that follow all work (the office). */
   latestEvents: Record<string, TaskEvent>;
   servers: Record<string, DevServerStatus>;
+  /** Errors of running mobile apps, by repository. */
+  appErrors: Record<string, AppErrorWatch>;
   prototypes: PrototypeSet[];
   call<M extends Parameters<typeof window.synapse.request>[0]>(method: M, params: Parameters<typeof window.synapse.request<M>>[1]): Promise<Awaited<ReturnType<typeof window.synapse.request<M>>> | undefined>;
   memories: Memory[];
@@ -77,6 +80,7 @@ export function useStudio(): Studio {
   const [latestEvents, setLatestEvents] = useState<Record<string, TaskEvent>>({});
   const [memories, setMemories] = useState<Memory[]>([]);
   const [servers, setServers] = useState<Record<string, DevServerStatus>>({});
+  const [appErrors, setAppErrors] = useState<Record<string, AppErrorWatch>>({});
   const [prototypes, setPrototypes] = useState<PrototypeSet[]>([]);
 
   useEffect(() => {
@@ -86,6 +90,7 @@ export function useStudio(): Studio {
     void api.request('index.status', undefined).then((list) => setIndexStatus(Object.fromEntries(list.map((s) => [s.repoId, s]))));
     void api.request('memory.list', undefined).then(setMemories);
     void api.request('servers.list', undefined).then((list) => setServers(Object.fromEntries(list.map((s) => [s.repoId, s]))));
+    void api.request('errors.list', undefined).then((list) => setAppErrors(Object.fromEntries(list.map((w) => [w.repoId, w]))));
     void api.request('prototypes.list', undefined).then(setPrototypes);
     return api.onCoreEvent((event: CoreEventMessage) => {
       switch (event.topic) {
@@ -100,6 +105,11 @@ export function useStudio(): Studio {
         case 'servers': {
           const status = event.payload as DevServerStatus;
           setServers((prev) => ({ ...prev, [status.repoId]: status }));
+          break;
+        }
+        case 'app_errors': {
+          const watch = event.payload as AppErrorWatch;
+          setAppErrors((prev) => ({ ...prev, [watch.repoId]: watch }));
           break;
         }
         case 'prototypes': {
@@ -196,6 +206,7 @@ export function useStudio(): Studio {
     latestEvents,
     memories,
     servers,
+    appErrors,
     prototypes,
     call: (method, params) => guard(() => api.request(method, params as never)) as never,
     clearError: () => setError(null),

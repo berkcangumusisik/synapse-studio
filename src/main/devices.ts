@@ -75,10 +75,19 @@ export class DeviceHub {
   async boot(device: DeviceInfo, opts: { window?: boolean } = {}): Promise<void> {
     const env = await this.env();
     if (device.kind === 'ios') {
-      const r = await run('/usr/bin/xcrun', ['simctl', 'boot', device.id], env, 120_000);
-      if (r.code !== 0 && !/current state: Booted/.test(r.stdout)) throw new Error('boot_failed');
-      await run('/usr/bin/xcrun', ['simctl', 'bootstatus', device.id, '-b'], env, 240_000);
-      this.started.add(device.id);
+      const boot = async (limit: number) => {
+        const r = await run('/usr/bin/xcrun', ['simctl', 'boot', device.id], env, 120_000);
+        if (r.code === 0) this.started.add(device.id);
+        // Someone else started it meanwhile: use it, but it is not ours to restart or shut down.
+        else if (!(await this.list()).some((d) => d.id === device.id && d.running)) throw new Error('boot_failed');
+        return (await run('/usr/bin/xcrun', ['simctl', 'bootstatus', device.id, '-b'], env, limit)).code === 0;
+      };
+      // Simulators sometimes hang while starting ("Waiting on System App"); a restart usually clears it.
+      if (!(await boot(75_000))) {
+        if (!this.started.has(device.id)) throw new Error('boot_timeout');
+        await run('/usr/bin/xcrun', ['simctl', 'shutdown', device.id], env, 60_000);
+        if (!(await boot(150_000))) throw new Error('boot_timeout');
+      }
       if (opts.window) await this.openWindow(device);
       return;
     }

@@ -59,6 +59,8 @@ Everything runs on your machine with the official CLIs you already use, on your 
   your dev server opens inside them.
 - Expo, React Native and Flutter projects open as their own app on the simulator or emulator, connected to the Metro you
   already run. If the app is not installed yet, one click builds it in your terminal.
+- When that app crashes, the error appears next to the device with its place in your code. One click has it fixed, with
+  your permission for every edit. Logs stay on your computer; only the error you choose is sent.
 - Three AI-generated prototypes (A, B, C) to compare, annotate, combine into D and turn into a task.
 - Screen recording of previews and devices to H.264 MP4; exports to PNG, PDF and offline HTML with a
   privacy scan before saving.

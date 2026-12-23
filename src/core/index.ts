@@ -17,6 +17,7 @@ import { listDir, readText, writeText } from './files';
 import { MemoryStore } from './memory';
 import { searchText } from './text-search';
 import { detectMobile } from './mobile';
+import { AppErrors } from './app-errors';
 
 const dbPath = process.env.SYNAPSE_DB_PATH;
 if (!dbPath) throw new Error('SYNAPSE_DB_PATH is required');
@@ -55,6 +56,7 @@ engine.recoverAfterRestart();
 const chats = new Chats(store, agents, git, emit, () => engine.replyLanguage(), { review: (task) => engine.reviewChat(task), stopReview: (id) => engine.stopChatReview(id) });
 chats.recoverAfterRestart();
 const devServers = new DevServers(() => agents.env(), (status) => emit('servers', status));
+const appErrors = new AppErrors((status) => emit('app_errors', status));
 function repoOrThrow(id: string) {
   const repo = store.getRepository(id);
   if (!repo) throw new Error('unknown_repository');
@@ -100,6 +102,7 @@ const handlers: Handlers = {
   },
   'files.read': async ({ repoId, path }) => readText(repoOrThrow(repoId).path, path),
   'repos.remove': ({ id }) => {
+    appErrors.stop(id);
     store.removeRepository(id);
     projectIndex.remove(id);
     return null;
@@ -165,6 +168,15 @@ const handlers: Handlers = {
     const listed = await git(['ls-files', '-co', '--exclude-standard', '-z'], repo.path);
     return audit(repo.path, listed.stdout.split('\0').filter(Boolean));
   },
+  'errors.list': () => appErrors.list(),
+  'errors.watch': async ({ repoId, device }) => {
+    const repo = repoOrThrow(repoId);
+    const app = await detectMobile(repo.path, repo.devCommand);
+    if (!app?.metro) return null;
+    return appErrors.watch({ repoId, root: repo.path, metro: app.metro, device: { kind: device.kind === 'android' ? 'android' : 'ios', name: String(device.name) } });
+  },
+  'errors.stop': ({ repoId }) => (appErrors.stop(repoId), null),
+  'errors.dismiss': ({ repoId, id }) => (appErrors.dismiss(repoId, id), null),
   'mobile.detect': ({ repoId }) => {
     const repo = repoOrThrow(repoId);
     return detectMobile(repo.path, repo.devCommand);
