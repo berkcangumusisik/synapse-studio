@@ -15,6 +15,7 @@ import { AppErrorsPanel, fixMessage } from './AppErrorsPanel';
 import { MarkScreen, type MarkedScreen } from './MarkScreen';
 import { savedRole } from './Composer';
 import { coverPreviews } from '../previews';
+import { usePopover } from '../popover';
 import { Icon } from './Icon';
 import type { DeviceInfo } from '@shared/recording';
 
@@ -535,19 +536,7 @@ function DevicePicker({
   onRefresh: () => void;
 }) {
   const { t } = useI18n();
-  const [open, setOpen] = useState(false);
-  const root = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!open) return;
-    const onDown = (e: MouseEvent) => !root.current?.contains(e.target as Node) && setOpen(false);
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false);
-    document.addEventListener('mousedown', onDown);
-    document.addEventListener('keydown', onKey);
-    return () => {
-      document.removeEventListener('mousedown', onDown);
-      document.removeEventListener('keydown', onKey);
-    };
-  }, [open]);
+  const { open, setOpen, root } = usePopover();
   const size = DEVICES.find((d) => d.id === preset);
   return (
     <div className="dp" ref={root}>

@@ -5,7 +5,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createFakeAgents } from '../helpers/fixtures';
+import { createFakeAgents, createRepo } from '../helpers/fixtures';
 
 const SHOTS = join('test-results', 'screenshots');
 // Device test windows stay visible on purpose only when SYNAPSE_DEVICES_VISIBLE=1.
@@ -13,11 +13,16 @@ const SHOTS = join('test-results', 'screenshots');
 test('boot a real Android emulator and iOS simulator, see them live, tap Android, record, shut down', async () => {
   const userData = mkdtempSync(join(tmpdir(), 'synapse-dev-'));
   const fakes = createFakeAgents();
+  fakes.configure({ claude: { writes: [{ path: 'title.txt', content: 'big\n' }], doneText: 'Tamam.' } });
+  const repo = createRepo('android');
   const out = join(userData, 'android.mp4');
-  const app = await electron.launch({ args: ['.'], env: { PATH: process.env.PATH ?? '', HOME: process.env.HOME ?? '', SYNAPSE_USER_DATA: userData, SYNAPSE_TEST_QUIET: '1', SYNAPSE_TEST_PATH: fakes.path, SYNAPSE_TEST_SAVE_PATH: out } });
+  const app = await electron.launch({ args: ['.'], env: { PATH: process.env.PATH ?? '', HOME: process.env.HOME ?? '', SYNAPSE_USER_DATA: userData, SYNAPSE_TEST_QUIET: '1', SYNAPSE_TEST_PATH: fakes.path, SYNAPSE_TEST_SAVE_PATH: out, SYNAPSE_TEST_PICK_FOLDER: repo } });
   const p = await app.firstWindow();
   await p.setViewportSize({ width: 1440, height: 900 });
   await p.getByRole('button', { name: /^Türkçe/ }).click();
+  await p.getByRole('button', { name: 'Repo bağla' }).click();
+  await p.getByRole('button', { name: 'Yerel klasör seç…' }).click();
+  await expect(p.getByRole('textbox', { name: /^Test komutu/ })).toBeVisible();
   await p.getByRole('tab', { name: 'Önizleme' }).click();
   // Real devices live in the device menu of the preview toolbar.
   const openPicker = async () => {
@@ -36,16 +41,30 @@ test('boot a real Android emulator and iOS simulator, see them live, tap Android
   await expect(frame).toBeVisible({ timeout: 60000 });
   await p.waitForTimeout(2000);
   await p.screenshot({ path: join(SHOTS, '16-android-live-tr.png') });
-  // Swipe up on the home screen opens the app drawer; then go Home again.
+  // Only a short drag on the home screen: the app list would show the user's own apps in pictures and recordings.
   const box = (await frame.boundingBox())!;
-  await p.getByRole('button', { name: '● Kaydet' }).click();
+  const menu = p.getByRole('dialog', { name: 'Cihaz seçenekleri' });
+  await p.getByRole('button', { name: 'Cihaz seçenekleri' }).click();
+  await expect(menu.getByRole('button', { name: /Simülatör penceresini aç/ })).toHaveCount(0);
+  await menu.getByRole('button', { name: 'Ekranı kaydet' }).click();
   await p.waitForTimeout(1500);
-  await p.mouse.move(box.x + box.width / 2, box.y + box.height * 0.8);
+  await p.mouse.move(box.x + box.width / 2, box.y + box.height * 0.5);
   await p.mouse.down();
-  await p.mouse.move(box.x + box.width / 2, box.y + box.height * 0.25, { steps: 8 });
+  await p.mouse.move(box.x + box.width / 2, box.y + box.height * 0.45, { steps: 4 });
   await p.mouse.up();
   await p.waitForTimeout(2500);
-  await p.screenshot({ path: join(SHOTS, '17-android-after-swipe-tr.png') });
+  // As narrow as beside the error panel, the row still holds every recording button.
+  await p.setViewportSize({ width: 1000, height: 900 });
+  const bar = p.getByRole('toolbar', { name: /Pixel/ });
+  await expect.poll(() => bar.evaluate((el) => el.clientWidth)).toBeLessThan(500);
+  expect(await bar.evaluate((el) => el.scrollWidth <= el.clientWidth && el.clientHeight < 36)).toBe(true);
+  // The whole phone stays in view, also when the bars above it wrap.
+  const inside = () => frame.evaluate((el) => el.getBoundingClientRect().bottom <= el.parentElement!.getBoundingClientRect().bottom);
+  expect(await inside()).toBe(true);
+  await p.getByRole('button', { name: 'Ana ekran' }).click();
+  await p.waitForTimeout(1500);
+  await p.screenshot({ path: join(SHOTS, '17a-android-narrow-tr.png') });
+  await p.setViewportSize({ width: 1440, height: 900 });
   await p.getByRole('button', { name: 'Ana ekran' }).click();
   await p.waitForTimeout(2000);
   await p.getByRole('button', { name: 'Kaydı durdur' }).click();
@@ -53,6 +72,17 @@ test('boot a real Android emulator and iOS simulator, see them live, tap Android
   await p.getByRole('button', { name: 'MP4 olarak kaydet…' }).click();
   await expect(p.getByText(/Kaydedildi:/)).toBeVisible({ timeout: 60000 });
   expect(statSync(out).size).toBeGreaterThan(10_000);
+
+  // Editing on screen works the same on Android: its own picture, marked, goes out with the request.
+  await p.getByRole('button', { name: 'Ekrandan düzenle' }).click();
+  const picture = (await p.getByTestId('mark-picture').boundingBox())!;
+  await p.mouse.click(picture.x + picture.width / 2, picture.y + picture.height / 3);
+  await p.keyboard.type('Bunu büyüt');
+  await p.screenshot({ path: join(SHOTS, '17b-android-mark-tr.png') });
+  await p.keyboard.press('Enter');
+  await expect(p.getByRole('img', { name: 'İşaretlenen ekran görüntüsü' })).toBeVisible({ timeout: 20_000 });
+  await expect.poll(() => fakes.calls().find((c) => c.kind === 'image')?.mediaType).toBe('image/jpeg');
+
   await openPicker();
   await android.getByRole('button', { name: 'Kapat' }).click();
   await expect.poll(async () => (await openPicker(), await android.textContent()), { timeout: 60000 }).toContain('kapalı');
@@ -68,9 +98,12 @@ test('boot a real Android emulator and iOS simulator, see them live, tap Android
   await expect.poll(async () => (await openPicker(), await ios.textContent()), { timeout: 300000 }).toContain('çalışıyor');
   await p.keyboard.press('Escape');
   await expect(p.getByTestId('device-frame')).toBeVisible({ timeout: 60000 });
-  await expect(p.getByText(/Simulator penceresini kullanın/)).toBeVisible();
+  await p.getByRole('button', { name: 'Cihaz seçenekleri' }).click();
+  await expect(menu).toContainText('iOS cihazını Simulator penceresinden kontrol edin.');
   await p.waitForTimeout(2000);
   await p.screenshot({ path: join(SHOTS, '18-ios-live-tr.png') });
+  await p.keyboard.press('Escape');
+  await expect(menu).toHaveCount(0);
   await openPicker();
   await ios.getByRole('button', { name: 'Kapat' }).click();
   await expect.poll(async () => (await openPicker(), await ios.textContent()), { timeout: 60000 }).toContain('kapalı');

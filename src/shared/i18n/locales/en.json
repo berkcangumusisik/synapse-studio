@@ -404,7 +404,6 @@
   "rec.devicesHint": "Refresh to see available devices.",
   "rec.noDevices": "No devices running.",
   "rec.openSimulator": "Open Simulator window",
-  "rec.deviceOnly": "Only the device screen is recorded.",
   "rec.segmentHint": "Recording segments are joined when you finish. The first frame may be delayed after you resume.",
   "dev.back": "Back",
   "dev.home": "Home",
@@ -791,5 +790,8 @@
   "mark.picture": "Marked screenshot",
   "mark.noteRegion": "The screenshot is from {where}. The request is about the place in the red frame.",
   "mark.noteScreen": "The screenshot is from {where}. The request is about the whole screen.",
-  "mark.element": "Marked element"
+  "mark.element": "Marked element",
+  "dev.more": "Device options",
+  "dev.record": "Record the screen",
+  "dev.locale": "Device language"
 }

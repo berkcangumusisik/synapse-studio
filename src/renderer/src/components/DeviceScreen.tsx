@@ -2,7 +2,16 @@ import { useEffect, useRef, useState, type PointerEvent } from 'react';
 import type { DeviceInfo } from '@shared/recording';
 import { useI18n } from '../i18n';
 import { Icon } from './Icon';
-import { DeviceRecorder } from './RecorderPanel';
+import { usePopover } from '../popover';
+import { useDeviceRecorder } from './RecorderPanel';
+
+const LOCALES: Record<string, string> = { tr: 'tr-TR', en: 'en-US', de: 'de-DE' };
+/** Android's own navigation signs. */
+const NAV = [
+  { key: 'back', label: 'dev.back', d: 'M9.5 2 2.5 6l7 4z' },
+  { key: 'home', label: 'dev.home', d: 'M10.5 6a4.5 4.5 0 1 1-9 0 4.5 4.5 0 0 1 9 0z' },
+  { key: 'recents', label: 'dev.recents', d: 'M2 2h8v8H2z' },
+] as const;
 
 /** Live screen of a real simulator/emulator. Android taps and swipes go to the device through adb. */
 export function DeviceScreen({ device, onMark }: { device: DeviceInfo; /** Marks a place on the current picture; absent when no repository is known. */ onMark?: (picture: string) => void }) {
@@ -11,6 +20,8 @@ export function DeviceScreen({ device, onMark }: { device: DeviceInfo; /** Marks
   const [text, setText] = useState('');
   const [pendingLocale, setPendingLocale] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  const recorder = useDeviceRecorder(device);
+  const menu = usePopover();
   const img = useRef<HTMLImageElement>(null);
   const start = useRef<{ x: number; y: number; at: number } | null>(null);
   const api = window.synapse.devices;
@@ -40,28 +51,25 @@ export function DeviceScreen({ device, onMark }: { device: DeviceInfo; /** Marks
 
   return (
     <div className="device-screen">
-      <div className="toolbar" role="toolbar" aria-label={device.name}>
-        <strong>{device.name}</strong>
-        {onMark && (
+      <div className={`device-bar ${recorder.controls ? 'device-bar--rec' : ''}`} role="toolbar" aria-label={device.name}>
+        {onMark && !recorder.controls && (
           <button type="button" className="button button--primary button--small" disabled={!frame} onClick={() => frame && onMark(frame)}>
             <Icon name="edit" size={13} />
             {t('mark.title')}
           </button>
         )}
-        <span className="hint">{device.os}</span>
-        {device.interactive ? (
+        {recorder.controls}
+        {device.interactive && (
           <>
-            <button type="button" className="button button--small" onClick={() => void api.input(device, { type: 'key', key: 'back' })}>
-              {t('dev.back')}
-            </button>
-            <button type="button" className="button button--small" onClick={() => void api.input(device, { type: 'key', key: 'home' })}>
-              {t('dev.home')}
-            </button>
-            <button type="button" className="button button--small" onClick={() => void api.input(device, { type: 'key', key: 'recents' })}>
-              {t('dev.recents')}
-            </button>
+            {NAV.map(({ key, label, d }) => (
+              <button key={key} type="button" className="icon-button icon-button--small" aria-label={t(label)} title={t(label)} onClick={() => void api.input(device, { type: 'key', key })}>
+                <svg width="13" height="13" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" aria-hidden="true">
+                  <path d={d} />
+                </svg>
+              </button>
+            ))}
             <form
-              className="memory-form"
+              className="device-bar__type"
               onSubmit={(e) => {
                 e.preventDefault();
                 if (text) void api.input(device, { type: 'text', text }).then(() => setText(''));
@@ -70,23 +78,38 @@ export function DeviceScreen({ device, onMark }: { device: DeviceInfo; /** Marks
               <input className="input input--small" value={text} onChange={(e) => setText(e.target.value)} aria-label={t('dev.type')} placeholder={t('dev.type')} />
             </form>
           </>
-        ) : (
-          <>
-            <span className="hint">{t('dev.iosInput')}</span>
-            <button type="button" className="button button--small" onClick={() => void api.window(device.id)}>
-              {t('rec.openSimulator')}
-            </button>
-          </>
         )}
-        <label>
-          <span>{t('preview.locale')}</span>
-          <select value="" onChange={(e) => e.target.value && setPendingLocale(e.target.value)} aria-label={t('preview.locale')}>
-            <option value="">—</option>
-            <option value="tr-TR">tr-TR</option>
-            <option value="en-US">en-US</option>
-            <option value="de-DE">de-DE</option>
-          </select>
-        </label>
+        <div className="device-bar__more" ref={menu.root}>
+          <button type="button" className="icon-button icon-button--small" aria-label={t('dev.more')} title={t('dev.more')} aria-haspopup="dialog" aria-expanded={menu.open} onClick={() => menu.setOpen((o) => !o)}>
+            <Icon name="ellipsis" size={16} />
+          </button>
+          {menu.open && (
+            <div className="dp__menu device-menu" role="dialog" aria-label={t('dev.more')}>
+              <button type="button" className="device-menu__item" disabled={!recorder.idle} onClick={() => (menu.setOpen(false), void recorder.start())}>
+                <Icon name="record" size={15} />
+                <span>{t('dev.record')}</span>
+              </button>
+              {!device.interactive && (
+                <button type="button" className="device-menu__item" onClick={() => (menu.setOpen(false), void api.window(device.id))}>
+                  <Icon name="linkExternal" size={15} />
+                  <span>
+                    {t('rec.openSimulator')}
+                    <small>{t('dev.iosInput')}</small>
+                  </span>
+                </button>
+              )}
+              <div className="device-menu__locale" role="group" aria-label={t('dev.locale')}>
+                <Icon name="globe" size={15} />
+                <span>{t('dev.locale')}</span>
+                {['tr', 'en', 'de'].map((code) => (
+                  <button key={code} type="button" className="button button--small" onClick={() => (menu.setOpen(false), setPendingLocale(LOCALES[code]!))} title={LOCALES[code]}>
+                    {code.toUpperCase()}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
       </div>
       {pendingLocale && (
         <div className="callout callout--warn" role="alertdialog" aria-label={t('preview.restartTitle')}>
@@ -110,7 +133,7 @@ export function DeviceScreen({ device, onMark }: { device: DeviceInfo; /** Marks
           </div>
         </div>
       )}
-      <DeviceRecorder target={device} />
+      {recorder.review}
       {busy && <p className="working">{busy}</p>}
       <div className="device-screen__frame">
         {frame ? (
@@ -119,6 +142,7 @@ export function DeviceScreen({ device, onMark }: { device: DeviceInfo; /** Marks
             src={frame}
             alt={t('dev.screen', { name: device.name })}
             className={device.interactive ? 'device-screen__img device-screen__img--input' : 'device-screen__img'}
+            title={device.interactive ? undefined : t('dev.iosInput')}
             draggable={false}
             onPointerDown={(e) => {
               if (!device.interactive) return;

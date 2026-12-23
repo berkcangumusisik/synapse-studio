@@ -51,8 +51,18 @@ test('mark a place on the page and have it changed', async () => {
     await opening;
   });
 
-  // A dialog on top of the marking: Esc closes only the dialog, and the live page stays behind the picture.
   const live = () => app.evaluate(() => (globalThis as unknown as { __synapsePreviews: { bounds(id: string): { visible: boolean } } }).__synapsePreviews.bounds('preview-0').visible);
+  // The device list opens over the preview, so the live page must not be drawn on top of it.
+  await expect.poll(live).toBe(true);
+  await p.getByRole('button', { name: /^Cihaz:/ }).click();
+  const list = (await p.getByRole('dialog', { name: 'Önizleme kaynakları' }).boundingBox())!;
+  const shown = await app.evaluate(() => (globalThis as unknown as { __synapsePreviews: { bounds(id: string): { x: number; y: number; width: number; height: number } } }).__synapsePreviews.bounds('preview-0'));
+  expect(list.x < shown.x + shown.width && shown.x < list.x + list.width && list.y + list.height > shown.y).toBe(true);
+  await expect.poll(live).toBe(false);
+  await p.keyboard.press('Escape');
+  await expect.poll(live).toBe(true);
+
+  // A dialog on top of the marking: Esc closes only the dialog, and the live page stays behind the picture.
   await expect.poll(live).toBe(true);
   await open.click();
   await expect.poll(live).toBe(false);

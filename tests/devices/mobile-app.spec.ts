@@ -116,6 +116,13 @@ new WebSocketServer({ server }).on('connection', (s) => s.on('message', () => s.
     await expect(p.getByText('Eksik fiyat artık 0 sayılıyor.')).toBeVisible();
     expect(readFileSync(join(repo, 'src/price.ts'), 'utf8')).toContain('?? 0');
 
+    // One row above the device: the bar is no taller than its buttons, and the rest is in its menu.
+    const bar = (await p.getByRole('toolbar', { name: 'iPhone 17e' }).boundingBox())!;
+    expect(bar.height).toBeLessThan(36);
+    await p.getByRole('button', { name: 'Cihaz seçenekleri' }).click();
+    await p.screenshot({ path: join('test-results', 'screenshots', '49-device-menu-tr.png') });
+    await p.keyboard.press('Escape');
+
     // Editing on screen: the simulator's own picture is frozen, marked and sent on in the same chat.
     fakes.configure({ claude: { writes: [{ path: 'src/title.ts', content: 'export const size = 32;\n' }], doneText: 'Yazı büyüdü.' } });
     await p.getByRole('button', { name: 'Ekrandan düzenle' }).click();

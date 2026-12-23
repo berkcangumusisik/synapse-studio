@@ -311,7 +311,7 @@ function RecordingReview(props: {
 }
 
 /** Device screen recording through the simulator's or emulator's own recorder (segments for pause). */
-export function DeviceRecorder({ target }: { target: DeviceTarget }) {
+export function useDeviceRecorder(target: DeviceTarget) {
   const { t } = useI18n();
   const [phase, setPhase] = useState<Phase>('idle');
   const [id, setId] = useState<string | null>(null);
@@ -327,81 +327,84 @@ export function DeviceRecorder({ target }: { target: DeviceTarget }) {
       setMessage(String(err).replace(/^Error invoking remote method '[^']+': (Error: )?/, ''));
     }
   };
-  return (
-    <div className="recorder" role="group" aria-label={`${t('rec.record')}: ${target.name}`}>
-      {phase === 'idle' && (
-        <>
-          <button type="button" className="button button--small" onClick={() => guard(async () => (setId(await api.deviceStart(target)), setPhase('recording')))}>
-            ● {t('rec.record')}
+  const label = `${t('rec.record')}: ${target.name}`;
+  const live = (phase === 'recording' || phase === 'paused') && id;
+  return {
+    idle: phase === 'idle',
+    start: () => guard(async () => (setId(await api.deviceStart(target)), setPhase('recording'))),
+    /** Time, pause and stop: always in sight while recording. */
+    controls: live ? (
+      <div className="recorder device-bar__rec" role="group" aria-label={label}>
+        <span className={`rec-dot ${phase === 'paused' ? 'rec-dot--paused' : ''}`} aria-hidden="true" />
+        <span role="timer">{clock(elapsed)}</span>
+        {phase === 'recording' ? (
+          <button type="button" className="button button--small" onClick={() => guard(async () => (await api.devicePause(id), setPhase('paused')))}>
+            {t('rec.pause')}
           </button>
-          <span className="hint">{t('rec.deviceOnly')}</span>
-        </>
-      )}
-      {(phase === 'recording' || phase === 'paused') && id && (
-        <>
-          <span className={`rec-dot ${phase === 'paused' ? 'rec-dot--paused' : ''}`} aria-hidden="true" />
-          <span role="timer">{clock(elapsed)}</span>
-          {phase === 'recording' ? (
-            <button type="button" className="button button--small" onClick={() => guard(async () => (await api.devicePause(id), setPhase('paused')))}>
-              {t('rec.pause')}
-            </button>
-          ) : (
-            <button type="button" className="button button--small" onClick={() => guard(async () => (await api.deviceResume(id), setPhase('recording')))}>
-              {t('rec.resume')}
-            </button>
-          )}
-          <button
-            type="button"
-            className="button button--primary button--small"
-            onClick={() =>
-              guard(async () => {
-                setPhase('saving');
-                const done = await api.deviceFinish(id, {});
-                setResult({ path: done.path, url: URL.createObjectURL(new Blob([done.bytes], { type: 'video/mp4' })) });
-                setPhase('stopped');
-              })
-            }
-          >
-            {t('rec.stop')}
+        ) : (
+          <button type="button" className="button button--small" onClick={() => guard(async () => (await api.deviceResume(id), setPhase('recording')))}>
+            {t('rec.resume')}
           </button>
-        </>
-      )}
-      {phase === 'saving' && <span className="working">{t('rec.saving')}</span>}
-      {phase === 'stopped' && result && id && (
-        <>
-          <video className="rec-video" src={result.url} controls muted />
-          <button
-            type="button"
-            className="button button--primary button--small"
-            onClick={() =>
-              guard(async () => {
-                const saved = await api.deviceSave(id, result.path, target.name);
-                if (saved) {
-                  setMessage(t('exp.saved', { path: saved }));
-                  setPhase('idle');
-                  setResult(null);
+        )}
+        <button
+          type="button"
+          className="button button--small"
+          onClick={() =>
+            guard(async () => {
+              setPhase('saving');
+              const done = await api.deviceFinish(id, {});
+              setResult({ path: done.path, url: URL.createObjectURL(new Blob([done.bytes], { type: 'video/mp4' })) });
+              setPhase('stopped');
+            })
+          }
+        >
+          {t('rec.stop')}
+        </button>
+      </div>
+    ) : phase === 'saving' ? (
+      <span className="working">{t('rec.saving')}</span>
+    ) : null,
+    /** The finished video, and what went wrong or where it was saved. */
+    review: (
+      <>
+        {phase === 'stopped' && result && id && (
+          <div className="recorder recorder--review" role="group" aria-label={label}>
+            <video className="rec-video" src={result.url} controls muted />
+            <div className="actions">
+              <button
+                type="button"
+                className="button button--primary button--small"
+                onClick={() =>
+                  guard(async () => {
+                    const saved = await api.deviceSave(id, result.path, target.name);
+                    if (saved) {
+                      setMessage(t('exp.saved', { path: saved }));
+                      setPhase('idle');
+                      setResult(null);
+                    }
+                  })
                 }
-              })
-            }
-          >
-            {t('rec.save')}
-          </button>
-          <button
-            type="button"
-            className="button button--small"
-            onClick={() =>
-              guard(async () => {
-                await api.deviceDiscard(id);
-                setPhase('idle');
-                setResult(null);
-              })
-            }
-          >
-            {t('rec.discard')}
-          </button>
-        </>
-      )}
-      {message && <span className="problem">{message}</span>}
-    </div>
-  );
+              >
+                {t('rec.save')}
+              </button>
+              <button
+                type="button"
+                className="button button--small"
+                onClick={() =>
+                  guard(async () => {
+                    await api.deviceDiscard(id);
+                    setPhase('idle');
+                    setResult(null);
+                  })
+                }
+              >
+                {t('rec.discard')}
+              </button>
+            </div>
+          </div>
+        )}
+        {message && <span className="problem">{message}</span>}
+      </>
+    ),
+  };
 }

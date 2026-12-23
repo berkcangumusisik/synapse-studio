@@ -404,7 +404,6 @@
   "rec.devicesHint": "Cihazları görmek için listeyi yenileyin.",
   "rec.noDevices": "Çalışan cihaz bulunamadı.",
   "rec.openSimulator": "Simülatör penceresini aç",
-  "rec.deviceOnly": "Yalnızca cihaz ekranı kaydedilir.",
   "rec.segmentHint": "Duraklatılan kayıt parçaları sonunda birleştirilir. Devam ettiğinizde ilk kare biraz gecikebilir.",
   "dev.back": "Geri",
   "dev.home": "Ana ekran",
@@ -791,5 +790,8 @@
   "mark.picture": "İşaretlenen ekran görüntüsü",
   "mark.noteRegion": "Ekran görüntüsü {where} üzerinden. İstek kırmızı çerçeveyle işaretli yer için.",
   "mark.noteScreen": "Ekran görüntüsü {where} üzerinden. İstek ekranın tamamı için.",
-  "mark.element": "İşaretli öğe"
+  "mark.element": "İşaretli öğe",
+  "dev.more": "Cihaz seçenekleri",
+  "dev.record": "Ekranı kaydet",
+  "dev.locale": "Cihaz dili"
 }
