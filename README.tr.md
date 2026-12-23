@@ -29,11 +29,14 @@ kanıtı gösterir. Her şey kendi bilgisayarınızda, zaten kullandığınız r
 ## Özellikler
 
 **Ajanlarla çalışma**
+- Claude Code'daki gibi tek bir geliştiriciyle doğrudan sohbet: her düzenleme diff'iyle gösterilir ve onayınızı bekler.
+  Sohbeti düzenlemeleri kabul eden moda ya da salt okunur plan moduna alabilir, sonucu Codex'e review ettirebilirsiniz.
+- Uzmanlardan oluşan bir ekip: frontend, backend, mobil ve test. Plan ortak dosyası olmayan parçalara ayrıldığında en
+  fazla dört Claude oturumu paralel çalışır, her biri yalnızca kendi dosyalarında.
 - Plan → onay → uygulama → çapraz review → test; her adım Claude Code tarzı bir akışta görünür.
 - Stratejiler: çapraz review (Claude uygular, Codex inceler), roller ters, arena (iki plan), tartışma ve uzlaşı.
 - `/` menüsünden niyetler (sor, keşfet, planla, geliştir, hata ayıkla, review, çeviri, proje sağlığı…), hazır
   ayarlar (Eco, Dengeli, Kalite) ve 16 rol profili (mimar, frontend, güvenlik review…).
-- Plan, ortak dosyası olmayan iş kollarına ayrıldığında aynı görevde iki paralel Claude oturumu.
 
 **Gerçek bir çalışma alanı**
 - Etkinlik çubuğu; repolar, dosyalar ve görevlerle gezgin; VS Code renkleri ve Seti dosya ikonlarıyla editör;
@@ -50,7 +53,7 @@ kanıtı gösterir. Her şey kendi bilgisayarınızda, zaten kullandığınız r
 
 **Projenizi tanıyın**
 - Yerel tam metin index, düzenlenebilir hafıza, yerelleştirme denetimi, proje haritası (semboller, route'lar, şemalar, import'lar).
-- Claude, Codex ve Synapse'in gerçek görev olaylarıyla masalar arasında yürüdüğü piksel sanatı bir ofis.
+- Bütün ekibin gerçek görev olaylarıyla masalar arasında yürüdüğü piksel sanatı bir ofis.
 
 ## Demo
 
@@ -61,10 +64,12 @@ kanıtı gösterir. Her şey kendi bilgisayarınızda, zaten kullandığınız r
 | Plan onayı | Değişiklikler |
 |---|---|
 | ![Plan](docs/screenshots/plan.png) | ![Değişiklikler](docs/screenshots/changes.png) |
+| **Doğrudan sohbet** | **Ofis** |
+| ![Sohbet](docs/screenshots/chat.png) | ![Ofis](docs/screenshots/office.png) |
 | **Önizleme** | **Prototipler** |
 | ![Önizleme](docs/screenshots/preview.png) | ![Prototipler](docs/screenshots/prototypes.png) |
-| **Proje** | **Ofis** |
-| ![Proje](docs/screenshots/project.png) | ![Ofis](docs/screenshots/office.png) |
+| **Proje** | **Editör** |
+| ![Proje](docs/screenshots/project.png) | ![Editör](docs/screenshots/editor.png) |
 
 ## İlkeler
 

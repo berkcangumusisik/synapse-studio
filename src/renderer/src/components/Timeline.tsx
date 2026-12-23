@@ -1,5 +1,5 @@
-import { useEffect, useRef } from 'react';
-import type { Task, TaskEvent, TaskEventData } from '@shared/tasks';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type { EditDecision, Task, TaskEvent, TaskEventData } from '@shared/tasks';
 import { ACTIVE_STATES } from '@shared/tasks';
 import type { MessageKey } from '@shared/i18n';
 import { formatNumber, LOCALE_NAMES } from '@shared/i18n';
@@ -9,6 +9,11 @@ import { reasonText } from './Inspector';
 import { StateBadge } from './StateBadge';
 import { Avatar, Icon } from './Icon';
 import type { Repository } from '@shared/tasks';
+import { Markdown } from './Markdown';
+import { EditCard, locate } from './EditCard';
+import type { OpenFile } from './CenterArea';
+import { RoleMark } from './TeamList';
+import { isDeveloperRole, type DeveloperRole } from '@shared/modes';
 
 type ToolData = Extract<TaskEventData, { kind: 'tool' }>;
 type UsageData = Extract<TaskEventData, { kind: 'usage' }>;
@@ -19,7 +24,8 @@ export function groupEvents(events: TaskEvent[]): Item[] {
   const items: Item[] = [];
   for (const event of events) {
     const last = items[items.length - 1];
-    if (event.data.kind === 'state') continue;
+    // Answers are shown on their edit card.
+    if (event.data.kind === 'state' || event.data.kind === 'edit_answer') continue;
     if (event.data.kind === 'tool') {
       if (last && 'tools' in last) last.tools.push(event.data);
       else items.push({ key: String(event.id), tools: [event.data] });
@@ -31,6 +37,9 @@ export function groupEvents(events: TaskEvent[]): Item[] {
   return items;
 }
 
+/** The plan without its machine-readable part, which has its own card. */
+const planText = (text: string) => text.replace(/```synapse-workstreams[\s\S]*?```/g, '').trim();
+
 /** Show paths inside a connected repository as repo/relative, including the /private realpath form on macOS. */
 export function shortPaths(text: string, repos: Pick<Repository, 'path' | 'name'>[]): string {
   let out = text;
@@ -41,19 +50,39 @@ export function shortPaths(text: string, repos: Pick<Repository, 'path' | 'name'
   return out;
 }
 
-export function Timeline({ task, events, studio }: { task: Task; events: TaskEvent[]; studio: Studio }) {
+export function Timeline({ task, events, studio, onOpenFile }: { task: Task; events: TaskEvent[]; studio: Studio; onOpenFile: (file: OpenFile) => void }) {
   const { t } = useI18n();
+  const lead = task.mode.intent === 'chat' ? task.mode.roles.find(isDeveloperRole) : undefined;
+  const answers = new Map(events.flatMap((e) => (e.data.kind === 'edit_answer' ? [[e.data.id, e.data] as const] : [])));
   const end = useRef<HTMLDivElement>(null);
   const shownTask = useRef<string | null>(null);
   const atBottom = useRef(true);
   useEffect(() => {
     const scroller = end.current?.closest('.chat__scroll');
     if (!scroller) return;
+    // Hiding the panel resets its scroll position. Only scrolling at an unchanged size is the reader's.
+    let height = scroller.clientHeight;
+    let top = scroller.scrollTop;
     const onScroll = () => {
-      atBottom.current = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 48;
+      if (scroller.clientHeight !== height || height === 0) return;
+      top = scroller.scrollTop;
+      atBottom.current = scroller.scrollHeight - top - height < 48;
     };
     scroller.addEventListener('scroll', onScroll, { passive: true });
-    return () => scroller.removeEventListener('scroll', onScroll);
+    // Stay at the end when the panel is shown again or its content grows after rendering.
+    const observer = new ResizeObserver(() => {
+      const shown = height === 0;
+      height = scroller.clientHeight;
+      if (height === 0) return;
+      if (atBottom.current) scroller.scrollTop = scroller.scrollHeight;
+      else if (shown) scroller.scrollTop = top;
+    });
+    observer.observe(scroller);
+    if (scroller.firstElementChild) observer.observe(scroller.firstElementChild);
+    return () => {
+      scroller.removeEventListener('scroll', onScroll);
+      observer.disconnect();
+    };
   }, []);
   useEffect(() => {
     // Follow new events only when the reader was already at the bottom or just opened this task.
@@ -62,13 +91,14 @@ export function Timeline({ task, events, studio }: { task: Task; events: TaskEve
       void end.current?.scrollIntoView({ block: 'end' });
     }
     shownTask.current = task.id;
-  }, [events.length, task.state, task.id]);
+  }, [events.length, task.state, task.id, studio.streaming]);
 
   return (
     <div className="timeline" aria-live="polite" aria-relevant="additions">
       <header className="timeline__header">
+        {lead && <RoleMark id={lead} size={18} />}
         <h2 className="timeline__title">{task.title}</h2>
-        <StateBadge state={task.state} />
+        {task.state !== 'chat' && <StateBadge state={task.state} />}
         {task.branch && (
           <span className="sr-only">{task.branch}</span>
         )}
@@ -77,13 +107,23 @@ export function Timeline({ task, events, studio }: { task: Task; events: TaskEve
         {groupEvents(events).map((item) => (
           <li key={item.key} className={`event event--${'tools' in item ? 'tools' : 'usage' in item ? 'usage' : item.data.kind}`}>
             {'tools' in item ? (
-              <ToolGroup tools={item.tools} repos={studio.repos} />
-            ) : 'usage' in item ? null : (
+              <ToolGroup tools={item.tools} repos={studio.repos} onOpenFile={onOpenFile} />
+            ) : 'usage' in item ? null : item.data.kind === 'edit' ? (
+              <EditItem data={item.data} answer={answers.get(item.data.id)} task={task} studio={studio} onOpenFile={onOpenFile} />
+            ) : (
               <EventView data={item.data} task={task} repos={studio.repos} />
             )}
           </li>
         ))}
+        {studio.streaming && (
+          <li className="event event--agent_text" aria-live="off">
+            <AgentText agent="claude" text={shortPaths(studio.streaming, studio.repos)} />
+          </li>
+        )}
       </ol>
+      {task.mode.intent === 'chat' && (task.state === 'chatting' || task.state === 'reviewing') && (
+        <Thinking key={`${task.state}-${events.filter((e) => e.data.kind === 'user_message').length}`} reviewing={task.state === 'reviewing'} />
+      )}
       {studio.error && (
         <p className="callout callout--error" role="alert">
           {t('error.title')}: {studio.error}
@@ -99,11 +139,9 @@ function EventView({ data, task, repos }: { data: TaskEventData; task: Task; rep
   switch (data.kind) {
     case 'user_message':
       return (
-        <div className="bubble bubble--user">
-          <span className="bubble__who">
-            <span className="bubble__prompt" aria-hidden="true">›</span>
-            {t('event.you')}
-          </span>
+        <div className="msg msg--user">
+          <span className="msg__prompt" aria-hidden="true">›</span>
+          <span className="sr-only">{t('event.you')}: </span>
           <p className="prose">{data.text}</p>
         </div>
       );
@@ -178,23 +216,17 @@ function EventView({ data, task, repos }: { data: TaskEventData; task: Task; rep
       );
     case 'agent_text':
       return (
-        <div className={`bubble bubble--${data.agent}`}>
-          <span className="bubble__who">
-            <Avatar who={data.agent} size={18} />
-            {t(`agent.${data.agent}`)}
-          </span>
-          <p className="prose">{shortPaths(data.text, repos)}</p>
-        </div>
+        <AgentText agent={data.agent} stream={data.stream} role={task.workstreams.find((s) => s.name === data.stream)?.role} text={shortPaths(data.text, repos)} />
       );
     case 'tool':
       return (
-        <ToolRow tool={data} repos={repos} />
+        <ToolRow tool={data} repos={repos} onOpenFile={() => undefined} />
       );
     case 'plan':
       return (
         <section className="card card--plan" aria-label={t('plan.title')}>
           <h3>{t('plan.title')}</h3>
-          <pre className="prose prose--plan">{data.text}</pre>
+          <Markdown text={planText(data.text)} />
         </section>
       );
     case 'preflight':
@@ -225,7 +257,7 @@ function EventView({ data, task, repos }: { data: TaskEventData; task: Task; rep
       return (
         <section className="card card--plan" aria-label={t('answer.title')}>
           <h3>{t('answer.title')}</h3>
-          <pre className="prose prose--plan">{data.text}</pre>
+          <Markdown text={data.text} />
         </section>
       );
     case 'alt_plan':
@@ -237,7 +269,7 @@ function EventView({ data, task, repos }: { data: TaskEventData; task: Task; rep
           </h3>
           <details>
             <summary className="hint">{data.text.slice(0, 120)}…</summary>
-            <pre className="prose prose--plan">{data.text}</pre>
+            <Markdown text={planText(data.text)} />
           </details>
         </section>
       );
@@ -245,18 +277,19 @@ function EventView({ data, task, repos }: { data: TaskEventData; task: Task; rep
       return (
         <section className="card" aria-label={t('critique.title', { agent: t(`agent.${data.agent}`) })}>
           <h3>{t('critique.title', { agent: t(`agent.${data.agent}`) })}</h3>
-          <p className="prose">{data.text}</p>
+          <Markdown text={data.text} />
         </section>
       );
     case 'workstreams':
       return (
         <section className="card" aria-label={t('workstreams.title')}>
           <h3>{t('workstreams.title')}</h3>
-          <p className="hint">{t('workstreams.body')}</p>
+          <p className="hint">{t('workstreams.body', { count: data.streams.length })}</p>
           <ul className="mono-list">
             {data.streams.map((s) => (
-              <li key={s.name}>
-                <strong>{s.name}</strong>: <code>{s.paths.map((p) => p.split('/').slice(-2).join('/')).join(', ')}</code>
+              <li key={s.name} className="workstream">
+                {s.role && <RoleMark id={s.role} size={18} />}
+                <strong>{s.role ? `${t(`team.${s.role}`)} · ${s.name}` : s.name}</strong> <code>{s.paths.map((p) => p.split('/').slice(-2).join('/')).join(', ')}</code>
               </li>
             ))}
           </ul>
@@ -334,7 +367,7 @@ function EventView({ data, task, repos }: { data: TaskEventData; task: Task; rep
       const queue = data.message.startsWith('queue:');
       return (
         <p className="callout callout--error" role="status">
-          {queue ? t('error.queue', { title: data.message.slice(6) }) : data.message === 'interrupted' ? t('reason.interrupted') : `${t('error.title')}: ${data.message}`}
+          {queue ? t('error.queue', { title: data.message.slice(6) }) : data.message === 'interrupted' ? t('reason.interrupted') : data.message === 'no_changes' ? t('diff.empty') : `${t('error.title')}: ${data.message}`}
         </p>
       );
     }
@@ -343,40 +376,99 @@ function EventView({ data, task, repos }: { data: TaskEventData; task: Task; rep
   }
 }
 
-function ToolRow({ tool, repos }: { tool: ToolData; repos: Repository[] }) {
+function EditItem({ data, answer, task, studio, onOpenFile }: { data: Extract<TaskEventData, { kind: 'edit' }>; answer?: Extract<TaskEventData, { kind: 'edit_answer' }>; task: Task; studio: Studio; onOpenFile: (file: OpenFile) => void }) {
+  const { answerEdit } = studio;
+  const taskId = task.id;
+  const latest = useRef(answerEdit);
+  latest.current = answerEdit;
+  const onAnswer = useCallback((decision: EditDecision, feedback?: string) => void latest.current(taskId, data.id, decision, feedback), [taskId, data.id]);
+  return <EditCard data={data} answer={answer} active={task.state === 'chat_waiting'} repos={studio.repos} onAnswer={onAnswer} onOpenFile={onOpenFile} />;
+}
+
+/** Agent prose, marked with ⏺ like Claude Code. The name is shown only when it is not simply Claude. */
+function AgentText({ agent, text, stream, role }: { agent: 'claude' | 'codex'; text: string; stream?: string; role?: DeveloperRole }) {
   const { t } = useI18n();
-  const text = shortPaths(tool.summary, repos);
+  const named = agent !== 'claude' || stream;
   return (
-    <p className={`tool tool--${tool.decision}`}>
-      <span className="tool__dot" aria-hidden="true">⏺</span>
-      {tool.stream && <span className="tool__stream">{tool.stream}</span>}
-      <code title={text}>{text}</code>
-      {tool.decision === 'deny' && (
-        <span className="tool__denied">
-          <span aria-hidden="true">⎿ </span>
-          {t('tool.denied')}
+    <div className={`msg msg--${agent}`}>
+      <span className="msg__dot" aria-hidden="true">⏺</span>
+      <div className="msg__body">
+        <span className={named ? 'msg__who' : 'sr-only'}>
+          {role ? <RoleMark id={role} size={16} /> : named && <Avatar who={agent} size={14} />}
+          {role ? t(`team.${role}`) : t(`agent.${agent}`)}
+          {stream ? ` · ${stream}` : ''}
         </span>
-      )}
+        <Markdown text={text} />
+      </div>
+    </div>
+  );
+}
+
+/** The working line under a chat: what is happening, for how long, and how to stop it. */
+function Thinking({ reviewing }: { reviewing: boolean }) {
+  const { t } = useI18n();
+  const [seconds, setSeconds] = useState(0);
+  useEffect(() => {
+    const started = Date.now();
+    const timer = setInterval(() => setSeconds(Math.floor((Date.now() - started) / 1000)), 1000);
+    return () => clearInterval(timer);
+  }, []);
+  return (
+    <p className="thinking" role="status">
+      <span className="thinking__mark" aria-hidden="true">✻</span>
+      <span>{reviewing ? t('chat.reviewing') : t('chat.thinking')}</span>
+      <span className="thinking__meta" aria-hidden="true">
+        {t('chat.elapsed', { seconds: String(seconds) })}
+      </span>
     </p>
   );
 }
 
-function ToolGroup({ tools, repos }: { tools: ToolData[]; repos: Repository[] }) {
+function ToolRow({ tool, repos, onOpenFile }: { tool: ToolData; repos: Repository[]; onOpenFile: (file: OpenFile) => void }) {
+  const { t } = useI18n();
+  const target = tool.summary.startsWith(`${tool.name} `) ? tool.summary.slice(tool.name.length + 1) : '';
+  const file = tool.decision === 'allow' ? locate(target, repos) : null;
+  const text = file?.path ?? shortPaths(target, repos);
+  return (
+    <div className={`tool tool--${tool.decision}`}>
+      <span className="tool__dot" aria-hidden="true">⏺</span>
+      <span className="tool__call" title={text}>
+        <strong>{tool.name}</strong>
+        {text &&
+          (file ? (
+            <>
+              (
+              <button type="button" className="tool__file" onClick={() => onOpenFile(file)}>
+                {text}
+              </button>
+              )
+            </>
+          ) : (
+            <span className="tool__arg">({text})</span>
+          ))}
+      </span>
+      {tool.stream && <span className="tool__stream">{tool.stream}</span>}
+      {tool.decision === 'deny' && <span className="tool__denied">⎿ {t('tool.denied')}</span>}
+    </div>
+  );
+}
+
+function ToolGroup({ tools, repos, onOpenFile }: { tools: ToolData[]; repos: Repository[]; onOpenFile: (file: OpenFile) => void }) {
   const { t } = useI18n();
   const denied = tools.filter((tool) => tool.decision === 'deny').length;
-  if (tools.length === 1) return <ToolRow tool={tools[0]!} repos={repos} />;
+  // A few calls read fine as they are; long runs fold into one line.
+  if (tools.length <= 3) return <div className="tools__list tools__list--flat">{tools.map((tool, i) => <ToolRow key={i} tool={tool} repos={repos} onOpenFile={onOpenFile} />)}</div>;
   return (
     <details className="tools">
       <summary className="tools__summary">
-        <Icon name="chevron" size={12} className="tools__chevron" />
-        <span className={`tool__dot ${denied ? 'tool__dot--deny' : ''}`} aria-hidden="true">⏺</span>
+        <span className="tool__dot" aria-hidden="true">⏺</span>
         <span>{t('tools.count', { count: tools.length })}</span>
-        {denied > 0 && <span className="tool__denied">· {t('tools.denied', { count: denied })}</span>}
-        <code className="tools__last">{shortPaths(tools[tools.length - 1]!.summary, repos)}</code>
+        {denied > 0 && <span className="tool__denied">{t('tools.denied', { count: denied })}</span>}
+        <Icon name="chevron" size={12} className="tools__chevron" />
       </summary>
       <div className="tools__list">
         {tools.map((tool, i) => (
-          <ToolRow key={i} tool={tool} repos={repos} />
+          <ToolRow key={i} tool={tool} repos={repos} onOpenFile={onOpenFile} />
         ))}
       </div>
     </details>
@@ -415,6 +507,7 @@ export function TaskActions({ task, studio }: { task: Task; studio: Studio }) {
   const act = (action: Parameters<Studio['act']>[0]) => () => void studio.act(action, task.id);
   const working = ACTIVE_STATES.includes(task.state);
   const agentFor = task.state === 'reviewing' ? 'codex' : 'claude';
+  if (task.mode.intent === 'chat') return <ChatActions task={task} studio={studio} />;
   return (
     <div className="actions" role="group" aria-label={t('inspector.approvals')}>
       {task.state === 'draft' && (
@@ -474,6 +567,43 @@ export function TaskActions({ task, studio }: { task: Task; studio: Studio }) {
       )}
       {task.state === 'ready' && <p className="callout callout--ok">{t('ready.body', { branch: task.branch ?? '' })}</p>}
       {task.state === 'planned' && <p className="callout callout--ok">{t('planned.body')}</p>}
+    </div>
+  );
+}
+
+/** After an answer: run the plan, or have Codex look at what changed. Only offered when there is something to act on. */
+function ChatActions({ task, studio }: { task: Task; studio: Studio }) {
+  const { t } = useI18n();
+  if (task.state !== 'chat') return null;
+  const events = studio.events.map((e) => e.data);
+  const last = [...events].reverse().find((e) => e.kind === 'user_message' || e.kind === 'plan');
+  const refused = new Set(events.flatMap((e) => (e.kind === 'edit_answer' && (e.decision === 'deny' || e.decision === 'expired') ? [e.id] : [])));
+  const reviewed = events.map((e) => e.kind).lastIndexOf('review');
+  const edited = events.some((e, i) => e.kind === 'edit' && i > reviewed && !refused.has(e.id));
+  const review = [...events].reverse().find((e) => e.kind === 'review' || e.kind === 'user_message');
+  if (last?.kind !== 'plan' && !edited && !(review?.kind === 'review' && review.findings.length)) return null;
+  return (
+    <div className="actions" role="group" aria-label={t('inspector.approvals')}>
+      {last?.kind === 'plan' && (
+        <button
+          type="button"
+          className="button button--primary"
+          onClick={() => void studio.chatOptions(task.id, { permission: 'ask' }).then(() => studio.sendChat(task.id, t('chat.runPlanMessage')))}
+        >
+          {t('chat.runPlan')}
+        </button>
+      )}
+      {review?.kind === 'review' && review.findings.length > 0 && (
+        <button type="button" className="button button--primary" onClick={() => void studio.sendChat(task.id, `${t('chat.fixMessage')}\n\n${review.findings.map((f) => `- [${f.severity}] ${f.file}${f.line === null ? '' : `:${f.line}`} — ${f.evidence} ${f.fix}`).join('\n')}`)}>
+          {t('chat.fix')}
+        </button>
+      )}
+      {edited && (
+        <button type="button" className="button" onClick={() => void studio.reviewChat(task.id)}>
+          <Avatar who="codex" size={14} />
+          {t('chat.review')}
+        </button>
+      )}
     </div>
   );
 }

@@ -12,6 +12,8 @@ const TONE: Partial<Record<TaskState, string>> = {
   reviewing: 'info',
   fixing: 'info',
   testing: 'info',
+  chatting: 'info',
+  chat_waiting: 'warn',
   ready: 'ok',
   planned: 'ok',
   failed: 'error',

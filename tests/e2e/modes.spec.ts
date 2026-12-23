@@ -15,6 +15,7 @@ test('slash intents, answers, and consensus plans in the composer', async () => 
   await p.getByRole('button', { name: /^Türkçe/ }).click();
   await p.getByRole('button', { name: 'Repo bağla' }).click();
   await p.getByRole('button', { name: 'Yerel klasör seç…' }).click();
+  await p.getByRole('radio', { name: 'Görev' }).click();
   const box = p.getByRole('textbox', { name: 'Mesaj' });
   await box.fill('/keş');
   await p.getByRole('option').getByRole('button', { name: /Keşfet/ }).click();
@@ -40,7 +41,7 @@ test('slash intents, answers, and consensus plans in the composer', async () => 
   await p.screenshot({ path: join('test-results', 'screenshots', '19-consensus-tr.png') });
   await p.getByRole('tab', { name: 'Ofis' }).click();
   await expect(p.getByTestId('desk-synapse')).toContainText('Sizi bekliyor');
-  await expect(p.getByTestId('desk-claude')).toContainText('Boşta');
+  await expect(p.getByTestId('desk-frontend')).toContainText('Boşta');
   await p.screenshot({ path: join('test-results', 'screenshots', '20-office-tr.png') });
   await app.close();
   rmSync(userData, { recursive: true, force: true });

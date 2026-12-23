@@ -1,8 +1,11 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { RepoDiff, Task } from '@shared/tasks';
 import { useI18n } from '../i18n';
+import { parseDiff } from '../diff';
+import { FileIcon } from './FileIcon';
+import { Icon } from './Icon';
 
-/** Unified diff of the task's repositories against their base commits, read straight from git. */
+/** The task's changes against its base commits, read straight from git: one card per file. */
 export function DiffView({ task }: { task: Task | null }) {
   const { t } = useI18n();
   const [diffs, setDiffs] = useState<RepoDiff[] | null>(null);
@@ -11,44 +14,70 @@ export function DiffView({ task }: { task: Task | null }) {
   }, [task]);
   useEffect(() => {
     setDiffs(null);
-    load();
-  }, [task?.id, task?.state, load]);
+  }, [task?.id]);
+  useEffect(load, [task?.id, task?.state, load]);
+  const repos = useMemo(() => (diffs ?? []).filter((d) => d.diff.trim()).map((d) => ({ ...d, parsed: parseDiff(d.diff) })), [diffs]);
 
   if (!task) return <p className="empty empty--center">{t('diff.noTask')}</p>;
   if (!diffs) return null;
-  const nonEmpty = diffs.filter((d) => d.diff.trim());
+  if (repos.length === 0) return <p className="empty empty--center">{t('diff.empty')}</p>;
   return (
     <div className="diff">
-      <div className="diff__bar">
-        <button type="button" className="button button--small" onClick={load}>
-          {t('diff.refresh')}
-        </button>
-      </div>
-      {nonEmpty.length === 0 && <p className="empty empty--center">{t('diff.empty')}</p>}
-      {nonEmpty.map((d) => (
+      {repos.map((d, i) => (
         <section key={d.repo} className="diff__repo" aria-label={d.name}>
-          <h3>
-            {d.name} <span className="hint">{t('diff.files', { count: d.files.length })}</span>
+          <h3 className="diff__title">
+            {d.name}
+            <span className="hint">{t('diff.files', { count: d.files.length })}</span>
+            <Stats added={d.parsed.reduce((n, f) => n + f.added, 0)} removed={d.parsed.reduce((n, f) => n + f.removed, 0)} />
+            {i === 0 && (
+              <button type="button" className="icon-button icon-button--small diff__refresh" onClick={load} aria-label={t('diff.refresh')} title={t('diff.refresh')}>
+                <Icon name="refresh" size={14} />
+              </button>
+            )}
           </h3>
           {d.truncated && <p className="callout callout--warn">{t('diff.truncated')}</p>}
-          <pre className="diff__body">
-            {d.diff.split('\n').map((line, i) => (
-              <span key={i} className={lineClass(line)}>
-                {line}
-                {'\n'}
-              </span>
-            ))}
-          </pre>
+          {d.parsed.map((f) => (
+            <details key={f.path} className="diff-file" open={f.lines.length < 600}>
+              <summary className="diff-file__head">
+                <Icon name="chevron" size={13} className="tools__chevron" />
+                <FileIcon name={f.path.split('/').pop() ?? f.path} />
+                <span className="diff-file__path" title={f.path}>
+                  {f.path}
+                </span>
+                {f.status !== 'changed' && <span className={`diff-file__status diff-file__status--${f.status}`}>{t(`diff.file.${f.status}`)}</span>}
+                <Stats added={f.added} removed={f.removed} />
+              </summary>
+              <pre className="diff-file__body" tabIndex={0}>
+                {f.lines.map((l, j) =>
+                  l.type === '@' ? (
+                    j === 0 && !l.text ? null : (
+                    <span key={j} className="diff-file__hunk">
+                      {l.text ? `⋯ ${l.text}` : '⋯'}
+                    </span>
+                    )
+                  ) : (
+                    <span key={j} className={`edit__line ${l.type === '+' ? 'edit__line--add' : l.type === '-' ? 'edit__line--del' : ''}`}>
+                      <span className="edit__num" aria-hidden="true">{l.before}</span>
+                      <span className="edit__num" aria-hidden="true">{l.after}</span>
+                      <span className="edit__sign">{l.type}</span>
+                      {l.text || ' '}
+                    </span>
+                  ),
+                )}
+              </pre>
+            </details>
+          ))}
         </section>
       ))}
     </div>
   );
 }
 
-function lineClass(line: string): string {
-  if (line.startsWith('+++') || line.startsWith('---') || line.startsWith('diff ') || line.startsWith('index ')) return 'diff__meta';
-  if (line.startsWith('@@')) return 'diff__hunk';
-  if (line.startsWith('+')) return 'diff__add';
-  if (line.startsWith('-')) return 'diff__del';
-  return '';
+function Stats({ added, removed }: { added: number; removed: number }) {
+  return (
+    <span className="diff__stats">
+      {added > 0 && <span className="edit__added">+{added}</span>}
+      {removed > 0 && <span className="edit__removed">−{removed}</span>}
+    </span>
+  );
 }

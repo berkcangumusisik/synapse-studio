@@ -43,7 +43,7 @@ test('index, search, memory and workstreams', async () => {
   await page.getByRole('button', { name: 'Denetle', exact: true }).click();
   await page.getByRole('combobox', { name: 'Repo' }).last().selectOption({ label: repo.split('/').pop()! });
   await page.getByRole('textbox', { name: 'Not' }).fill('Bileşen adları PascalCase olsun.');
-  await page.getByRole('button', { name: 'Ekle' }).click();
+  await page.getByRole('button', { name: 'Ekle', exact: true }).click();
   await expect(page.locator('.memory')).toContainText('Bileşen adları PascalCase olsun.');
   await page.getByRole('button', { name: 'Yedek al' }).click();
   await expect(page.getByText(/Yedek kaydedildi/)).toBeVisible();
@@ -52,6 +52,7 @@ test('index, search, memory and workstreams', async () => {
   await page.screenshot({ path: join(SHOTS, '07-project-tr.png') });
 
   await page.getByRole('tab', { name: 'Sohbet' }).click();
+  await page.getByRole('radio', { name: 'Görev' }).click();
   await page.getByRole('textbox', { name: 'Mesaj' }).fill('Etkinlik listesine filtre ekle');
   await page.getByRole('button', { name: 'Görev oluştur' }).click();
   const packet = page.getByRole('region', { name: 'Gönderilecek context' });

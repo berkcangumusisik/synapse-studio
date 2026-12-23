@@ -29,11 +29,14 @@ Everything runs on your machine with the official CLIs you already use, on your 
 ## Features
 
 **Work with agents**
+- Chat with one developer directly, as in Claude Code: every edit shows its diff and waits for your yes. Switch the chat
+  to accept edits or to read-only plan mode, and ask Codex to review the result.
+- A team of specialists: frontend, backend, mobile and tests. When a plan splits into parts that share no file, up to
+  four Claude sessions work in parallel, each on its own files.
 - Plan → approve → implement → cross review → tests, with every step visible in a Claude Code-style transcript.
 - Strategies: cross review (Claude builds, Codex reviews), swapped roles, arena (two plans), debate and consensus.
 - Intents from a `/` menu (ask, explore, plan, build, debug, review, translate, project health…), presets
   (Eco, Balanced, Quality) and 16 role profiles (architect, frontend, security review…).
-- Two parallel Claude sessions inside one task when the plan splits into workstreams that share no file.
 
 **A real workbench**
 - Activity bar, explorer with repositories, files and tasks, editor with VS Code syntax colours and Seti file icons,
@@ -51,7 +54,7 @@ Everything runs on your machine with the official CLIs you already use, on your 
 
 **Know your project**
 - Local full-text index, editable memory, localization audit, project map (symbols, routes, schemas, imports).
-- A pixel-art office where Claude, Codex and Synapse walk between desks as real task events happen.
+- A pixel-art office where the whole team walks between desks as real task events happen.
 
 ## Demo
 
@@ -62,10 +65,12 @@ Everything runs on your machine with the official CLIs you already use, on your 
 | Plan approval | Changes |
 |---|---|
 | ![Plan](docs/screenshots/plan.png) | ![Changes](docs/screenshots/changes.png) |
+| **Direct chat** | **Office** |
+| ![Chat](docs/screenshots/chat.png) | ![Office](docs/screenshots/office.png) |
 | **Preview** | **Prototypes** |
 | ![Preview](docs/screenshots/preview.png) | ![Prototypes](docs/screenshots/prototypes.png) |
-| **Project** | **Office** |
-| ![Project](docs/screenshots/project.png) | ![Office](docs/screenshots/office.png) |
+| **Project** | **Editor** |
+| ![Project](docs/screenshots/project.png) | ![Editor](docs/screenshots/editor.png) |
 
 ## Principles
 

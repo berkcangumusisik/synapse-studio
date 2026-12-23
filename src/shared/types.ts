@@ -30,11 +30,11 @@ export const DEFAULT_PREFERENCES: Preferences = {
 
 import type { AgentStatus, AgentId, ProviderLimits } from './agents';
 import type { FileContent, FileEntry } from './files';
-import type { Repository, RepoDiff, Task, TaskEvent } from './tasks';
+import type { EditDecision, Repository, RepoDiff, Task, TaskEvent } from './tasks';
 import type { IndexStatus, L10nReport, Memory, MemoryKind, ProjectMap, SearchHit } from './project';
 import type { DevServerStatus, PrototypeSet, VariantKey } from './preview';
 import type { ExportItem, ExportSection } from './export';
-import type { TaskMode } from './modes';
+import type { ChatPermission, DeveloperRole, Preset, TaskMode } from './modes';
 
 export interface CoreInfo {
   sqliteVersion: string;
@@ -68,6 +68,12 @@ export interface CoreMethods {
   'tasks.acceptFindings': { params: { taskId: string }; result: null };
   'tasks.diff': { params: { taskId: string }; result: RepoDiff[] };
   'tasks.resume': { params: { taskId: string }; result: null };
+  'chat.start': { params: { text: string; repoIds: string[]; permission: ChatPermission; preset: Preset; role?: DeveloperRole }; result: Task };
+  'chat.send': { params: { taskId: string; text: string }; result: null };
+  'chat.stop': { params: { taskId: string }; result: null };
+  'chat.answer': { params: { taskId: string; id: string; decision: EditDecision; feedback?: string }; result: null };
+  'chat.options': { params: { taskId: string; permission?: ChatPermission; preset?: Preset }; result: null };
+  'chat.review': { params: { taskId: string }; result: null };
   'index.status': { params: undefined; result: IndexStatus[] };
   'index.update': { params: { repoId: string }; result: IndexStatus };
   'index.search': { params: { query: string }; result: SearchHit[] };
@@ -114,7 +120,8 @@ export type AnyCoreMethods = CoreMethods & CoreInternalMethods;
 export const CORE_METHODS: readonly CoreMethod[] = [
   'prefs.get', 'prefs.set', 'core.info', 'agents.status', 'agents.refresh', 'repos.list', 'repos.update', 'repos.remove',
   'tasks.list', 'tasks.events', 'tasks.create', 'tasks.startPlanning', 'tasks.revise', 'tasks.planOnly', 'tasks.approve',
-  'tasks.cancel', 'tasks.acceptFindings', 'tasks.diff', 'tasks.resume', 'tasks.choosePlan', 'index.status', 'index.update', 'index.search',
+  'tasks.cancel', 'tasks.acceptFindings', 'tasks.diff', 'tasks.resume', 'tasks.choosePlan',
+  'chat.start', 'chat.send', 'chat.stop', 'chat.answer', 'chat.options', 'chat.review', 'index.status', 'index.update', 'index.search',
   'memory.list', 'memory.create', 'memory.update', 'memory.confirm', 'memory.delete', 'servers.list', 'servers.start',
   'servers.stop', 'locales.detect', 'l10n.audit', 'project.map', 'files.list', 'files.read', 'prototypes.list', 'prototypes.create', 'prototypes.generate', 'prototypes.regenerate',
   'prototypes.combine', 'prototypes.note', 'prototypes.choose', 'prototypes.stop', 'prototypes.delete', 'prototypes.entry',
@@ -124,7 +131,7 @@ export function isCoreMethod(value: unknown): value is CoreMethod {
   return typeof value === 'string' && (CORE_METHODS as readonly string[]).includes(value);
 }
 
-export type CoreEventTopic = 'agents' | 'limits' | 'task' | 'task_event' | 'terminal' | 'index' | 'memory' | 'servers' | 'prototypes';
+export type CoreEventTopic = 'agents' | 'limits' | 'task' | 'task_event' | 'chat_delta' | 'terminal' | 'index' | 'memory' | 'servers' | 'prototypes';
 
 export interface CoreEventMessage {
   kind: 'event';

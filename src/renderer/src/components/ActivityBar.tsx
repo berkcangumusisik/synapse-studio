@@ -4,6 +4,7 @@ import type { Studio } from '../studio';
 import { Icon } from './Icon';
 import { VIEWS, type CenterTab } from './CenterArea';
 import type { SideTab } from './ChatPanel';
+import { PENDING_STATES } from '@shared/tasks';
 
 interface Props {
   studio: Studio;
@@ -20,7 +21,7 @@ interface Props {
 export function ActivityBar({ studio, tab, side, navigatorOpen, onToggleNavigator, onSide, onTab, onOpenSettings }: Props) {
   const { t } = useI18n();
   const shown = VIEWS;
-  const pending = studio.tasks.filter((task) => task.state === 'awaiting_approval' || task.state === 'needs_decision').length;
+  const pending = studio.tasks.filter((task) => PENDING_STATES.includes(task.state)).length;
   const onKeyDown = (event: KeyboardEvent) => {
     const index = shown.findIndex((v) => v.id === tab);
     const delta = event.key === 'ArrowDown' ? 1 : event.key === 'ArrowUp' ? -1 : 0;
@@ -63,7 +64,7 @@ export function ActivityBar({ studio, tab, side, navigatorOpen, onToggleNavigato
         <Icon name="chat" size={22} />
       </button>
       <button type="button" className={`activity__item ${side === 'agents' ? 'activity__item--on' : ''}`} aria-label={t('activity.agents')} title={t('activity.agents')} aria-pressed={side === 'agents'} onClick={() => onSide('agents')}>
-        <Icon name="agents" size={22} />
+        <Icon name="robot" size={22} />
         {pending ? <span className="activity__badge">{pending > 99 ? '99+' : pending}</span> : null}
       </button>
       <button type="button" className="activity__item" onClick={onOpenSettings} aria-keyshortcuts="Meta+Comma" aria-label={t('topbar.settings')} title={t('topbar.settings')}>

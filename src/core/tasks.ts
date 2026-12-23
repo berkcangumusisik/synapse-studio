@@ -1,4 +1,4 @@
-// Task lifecycle: plan → approval → preflight → implement (Claude, 1–2 workstreams) → review (Codex)
+// Task lifecycle: plan → approval → preflight → implement (Claude, 1–4 workstreams) → review (Codex)
 // → fix (≤2) → tests → evidence. Every model call passes AgentManager.canRun first, per session.
 // Nothing writes to a repository before approval; nothing is ever committed by Synapse.
 import { shellCommand } from './agents/env';
@@ -15,7 +15,7 @@ import { CodexAppServer, codexLimitsFromResponse, withTimeout } from './agents/c
 import { branchSlug, diffAgainst, enterTaskBranch, preflight, type GitRunner } from './git';
 import { owns, parseWorkstreams, WriteGuard } from './ownership';
 import type { CodexFileChange } from './agents/codex';
-import { ANSWER_INTENTS, INTENT_PROMPTS, PRESET_SETTINGS, ROLES, type TaskMode } from '@shared/modes';
+import { ANSWER_INTENTS, INTENT_PROMPTS, MAX_DEVELOPERS, PRESET_SETTINGS, ROLES, type TaskMode } from '@shared/modes';
 import { realpathSync } from 'node:fs';
 import { buildPolicy } from './agents/policy';
 
@@ -111,7 +111,7 @@ export class TaskEngine {
   }
 
   /** Read at every turn, so a change in the composer applies to the next agent reply only. */
-  private replyLanguage(_lang?: ResponseLanguage): string {
+  replyLanguage(_lang?: ResponseLanguage): string {
     const lang = this.store.getPreferences().responseLanguage;
     return LANGUAGE_NAMES[lang === 'follow' ? this.interfaceLocale() : lang];
   }
@@ -138,6 +138,7 @@ export class TaskEngine {
   create(input: { prompt: string; repoIds: string[]; responseLanguage: ResponseLanguage; mode?: TaskMode }): TaskRecord {
     const prompt = input.prompt.trim();
     if (!prompt) throw new Error('empty_prompt');
+    if (input.mode?.intent === 'chat') throw new Error('use_chat'); // see chat.ts
     const repoIds = input.repoIds.filter((id) => this.store.getRepository(id));
     if (repoIds.length === 0) throw new Error('no_repository');
     const title = prompt.split('\n')[0]!.slice(0, 80);
@@ -176,7 +177,7 @@ export class TaskEngine {
     const task = this.requireState(taskId, ['awaiting_approval']);
     const chosen = task.altPlans.find((p) => p.agent === agent);
     if (!chosen) throw new Error('plan_not_found');
-    const streams = parseWorkstreams(chosen.text, this.repos(task)) ?? [];
+    const streams = parseWorkstreams(chosen.text, this.repos(task), this.developers(task)) ?? [];
     this.event(taskId, { kind: 'plan', text: chosen.text });
     const next = this.store.updateTask(taskId, { plan: chosen.text, workstreams: streams });
     this.emit('task', next);
@@ -197,7 +198,7 @@ export class TaskEngine {
 
   cancel(taskId: string): void {
     const task = this.store.getTask(taskId);
-    if (!task || ['planned', 'ready', 'cancelled'].includes(task.state)) return;
+    if (!task || task.mode.intent === 'chat' || ['planned', 'ready', 'cancelled'].includes(task.state)) return;
     this.stopRun(taskId);
     // Files already changed are left as they are; the user decides what to keep.
     this.setState(task, 'cancelled', { interruptedPhase: null });
@@ -250,7 +251,7 @@ export class TaskEngine {
   /** Tasks interrupted by a crash or quit are never resumed silently: they wait for Resume. */
   recoverAfterRestart(): void {
     for (const task of this.store.listTasks()) {
-      if (!ACTIVE_STATES.includes(task.state)) continue;
+      if (!ACTIVE_STATES.includes(task.state) || task.mode.intent === 'chat') continue;
       this.event(task.id, { kind: 'error', message: 'interrupted' });
       const phase = (['implementing', 'fixing', 'reviewing', 'testing'] as const).find((p) => p === task.state) ?? null;
       this.store.updateTask(task.id, { state: task.state === 'planning' ? 'draft' : task.state === 'preflight' ? 'awaiting_approval' : 'blocked', interruptedPhase: phase });
@@ -279,6 +280,10 @@ export class TaskEngine {
     };
   }
 
+  private developers(task: Task): number {
+    return Math.min(MAX_DEVELOPERS, Math.max(1, Math.round(task.mode.developers) || 1));
+  }
+
   private rolesText(task: Task): string[] {
     const roles = ROLES.filter((r) => task.mode.roles.includes(r.id));
     return roles.length ? ['Roles for this task:', ...roles.map((r) => `- ${r.instructions} Expected output: ${r.expectedOutput} Done when: ${r.doneWhen}`)] : [];
@@ -293,14 +298,16 @@ export class TaskEngine {
       ? ['Answer in plain text as your final message. Do not plan an implementation and do not call ExitPlanMode.']
       : [
           'Write a concise plan: goal, files to change, steps, risks and how to test.',
-          'End the plan with a fenced code block in the language `synapse-workstreams` containing JSON {"workstreams":[{"name":"…","files":["path", "folder/"]}]}.',
+          'End the plan with a fenced code block in the language `synapse-workstreams` containing JSON {"workstreams":[{"name":"…","role":"frontend|backend|mobile|tests","files":["path", "folder/"]}]}.',
           repos.length > 1 ? 'Prefix each path with its repository name and a slash.' : 'Paths are relative to the repository root.',
-          'Use one workstream, unless the work splits cleanly into exactly two independent groups that share no file; package manifests and lockfiles belong to one group only.',
+          this.developers(task) === 1
+            ? 'Use exactly one workstream.'
+            : `Use one workstream, unless the work splits cleanly into 2 to ${this.developers(task)} independent groups that share no file: each group is given to its own developer, and they work in parallel. The developers are specialists (frontend, backend, mobile, tests): give each group the role that fits it and use each role once. Never split work only to use more developers. Package manifests and lockfiles belong to one group only.`,
           forAgent === 'claude' ? 'When the plan is ready, call ExitPlanMode with the full plan.' : 'Return the full plan as your final message.',
         ];
     return [
       'You are working for the user in Synapse Studio. Do not modify any files and do not run commands.',
-      INTENT_PROMPTS[task.mode.intent],
+      ...(task.mode.intent === 'chat' ? [] : [INTENT_PROMPTS[task.mode.intent]]),
       ...this.rolesText(task),
       `Repositories you may read: ${repos.map((r) => `${r.name} (${r.path}, base branch ${r.baseBranch})`).join('; ')}.`,
       ...(suggested.length ? [`Files the local index suggests may be relevant: ${suggested.map((f) => `${f.repo}/${f.path}`).join(', ')}.`] : []),
@@ -331,7 +338,7 @@ export class TaskEngine {
     const repos = this.repos(task);
     const busy = this.store
       .listTasks()
-      .find((t) => t.id !== task.id && ['preflight', 'implementing', 'reviewing', 'fixing', 'testing'].includes(t.state) && t.repoIds.some((id) => task.repoIds.includes(id)));
+      .find((t) => t.id !== task.id && ['preflight', 'implementing', 'reviewing', 'fixing', 'testing', 'chatting', 'chat_waiting'].includes(t.state) && t.repoIds.some((id) => task.repoIds.includes(id)));
     if (busy) {
       // One checkout holds one branch: a task needing another branch in the same repository waits.
       this.event(task.id, { kind: 'error', message: `queue:${busy.title}` });
@@ -404,7 +411,7 @@ export class TaskEngine {
     session.on('init', ({ sessionId }: { sessionId: string | null }) => {
       if (sessionId && opts.mode === 'plan' && !opts.ephemeral) this.store.updateTask(task.id, { claudeSession: sessionId });
     });
-    session.on('text', (t: string) => this.event(task.id, { kind: 'agent_text', agent: 'claude', text: label ? `[${label}] ${t}` : t }));
+    session.on('text', (t: string) => this.event(task.id, { kind: 'agent_text', agent: 'claude', text: t, ...(label ? { stream: label } : {}) }));
     session.on('tool', (t: { name: string; summary: string; decision: 'allow' | 'deny' }) => this.event(task.id, { kind: 'tool', agent: 'claude', ...t, ...(label ? { stream: label } : {}) }));
     session.on('plan', (p: string) => (plan = p));
     session.on('rate_limit', (limits) => this.agents.updateLimits(limits));
@@ -443,7 +450,7 @@ export class TaskEngine {
           return;
         }
         if (['arena', 'debate', 'consensus'].includes(current.mode.strategy)) return void this.competePlans(current, planText);
-        const streams = parseWorkstreams(planText, this.repos(current)) ?? [];
+        const streams = parseWorkstreams(planText, this.repos(current), this.developers(current)) ?? [];
         this.event(task.id, { kind: 'plan', text: planText });
         if (streams.length) this.event(task.id, { kind: 'workstreams', streams });
         this.setState(current, 'awaiting_approval', { plan: planText, workstreams: streams });
@@ -490,7 +497,7 @@ export class TaskEngine {
     };
     for (const stream of streams) {
       const streamText = stream
-        ? `${text}\n\nYour workstream: "${stream.name}". You may write only these paths: ${stream.paths.join(', ')}. Another implementer handles the rest in parallel; do not touch its files.`
+        ? `${text}\n\n${stream.role ? `You are the team's ${stream.role} specialist. ${roleInstructions(stream.role)}\n\n` : ''}Your workstream: "${stream.name}". You may write only these paths: ${stream.paths.join(', ')}. Other developers handle the rest in parallel; do not touch their files.`
         : text;
       const started = this.startClaude(
         task,
@@ -568,6 +575,25 @@ export class TaskEngine {
       if (head) baseCommits[repo.id] = head;
     }
     void this.runReview(this.store.updateTask(task.id, { baseCommits }));
+  }
+
+  /** Codex reviews the changes made since a direct chat started. Read-only; the chat keeps its own state. */
+  async reviewChat(task: TaskRecord): Promise<void> {
+    const diffs = await this.diffs(task.id);
+    if (!diffs.some((d) => d.diff.trim())) return this.event(task.id, { kind: 'error', message: 'no_changes' });
+    const run = this.runFor(task.id);
+    const result = await this.codexTurn(task, this.reviewPrompt(task, diffs), { sandbox: 'read-only', outputSchema: REVIEW_SCHEMA });
+    this.running.delete(task.id);
+    if (run.cancelled) return;
+    const parsed = result.ok ? parseReview(result.text) : null;
+    if (parsed) {
+      const round = this.store.listEvents(task.id).filter((e) => e.data.kind === 'review').length;
+      this.event(task.id, { kind: 'review', round, summary: parsed.summary, findings: parsed.findings });
+    } else if (result.ok || !result.blocked) this.event(task.id, { kind: 'error', message: result.ok ? 'review_unparseable' : `review_failed: ${result.reason}` });
+  }
+
+  stopChatReview(taskId: string): void {
+    this.stopRun(taskId);
   }
 
   /** One read-only Claude turn that returns text (critique, merge, review); does not replace the plan session. */
@@ -756,7 +782,7 @@ export class TaskEngine {
     this.running.delete(task.id);
     const chosen = alt.find((p) => p.agent === 'merged') ?? alt[0]!;
     const current = this.store.getTask(task.id)!;
-    const streams = parseWorkstreams(chosen.text, this.repos(current)) ?? [];
+    const streams = parseWorkstreams(chosen.text, this.repos(current), this.developers(current)) ?? [];
     this.event(task.id, { kind: 'plan', text: chosen.text });
     this.setState(current, 'awaiting_approval', { plan: chosen.text, workstreams: streams, altPlans: alt });
   }
@@ -822,6 +848,8 @@ export class TaskEngine {
     });
   }
 }
+
+export const roleInstructions = (id: string): string => ROLES.find((r) => r.id === id)?.instructions ?? '';
 
 const lastReviewSummary = new Map<string, string>();
 

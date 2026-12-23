@@ -3,12 +3,13 @@ import { formatNumber } from '@shared/i18n';
 import { useI18n } from '../i18n';
 import type { Studio } from '../studio';
 import { Icon } from './Icon';
+import { PENDING_STATES } from '@shared/tasks';
 
 /** One line of live facts: branch, task state, approvals, agent sign-in and limit usage. */
 export function StatusBar({ studio, onOpenInspector, onToggleTerminal }: { studio: Studio; onOpenInspector: () => void; onToggleTerminal: () => void }) {
   const { t, locale } = useI18n();
   const task = studio.selectedTask;
-  const pending = studio.tasks.filter((x) => x.state === 'awaiting_approval' || x.state === 'needs_decision').length;
+  const pending = studio.tasks.filter((x) => PENDING_STATES.includes(x.state)).length;
   const agents = studio.agents?.agents ?? [];
   return (
     <footer className="statusbar" aria-label={t('status.label')}>
@@ -18,7 +19,7 @@ export function StatusBar({ studio, onOpenInspector, onToggleTerminal }: { studi
           <span>{task.branch}</span>
         </span>
       )}
-      {task && (
+      {task && task.state !== 'chat' && (
         <span className={`statusbar__item statusbar__state statusbar__state--${task.state}`}>
           <span className={`task-dot task-dot--${task.state}`} aria-hidden="true" />
           {t(`state.${task.state}` as MessageKey)}

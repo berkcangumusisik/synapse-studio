@@ -84,6 +84,11 @@ export function Workbench({ ref, prefs, studio, draft, onDraftChange, onLocaleCh
     if (inspector.current?.isCollapsed()) inspector.current.expand();
   };
 
+  const showFile = (file: OpenFile) => {
+    setOpenFile(file);
+    setTab('file');
+  };
+
   const commands: PaletteCommand[] = [
     { id: 'lang-tr', label: t('palette.cmd.languageTr'), keywords: ['Türkçe', 'Turkish', 'language', 'dil'], run: () => void onLocaleChange('tr') },
     { id: 'lang-en', label: t('palette.cmd.languageEn'), keywords: ['English', 'İngilizce', 'language', 'dil'], run: () => void onLocaleChange('en') },
@@ -129,27 +134,25 @@ export function Workbench({ ref, prefs, studio, draft, onDraftChange, onLocaleCh
           <Navigator
             studio={studio}
             openFile={tab === 'file' ? openFile : null}
-            onOpenFile={(file) => {
-              setOpenFile(file);
-              setTab('file');
-            }}
+            onOpenFile={showFile}
           />
         </Panel>
         <Separator className="resize-handle" />
         <Panel id="center" minSize="30%" className="pane pane--center">
           <Group orientation="vertical">
-            <Panel id="main" minSize="30%">
+            <Panel id="main" minSize="30%" className="island">
               <CenterArea tab={tab} file={openFile} onDraftChange={onDraftChange} onUseForTask={() => openSide('chat')} studio={studio} />
             </Panel>
             <Separator className="resize-handle resize-handle--horizontal" />
             <Panel
               id="terminal"
               panelRef={terminal}
-              defaultSize="28px"
+              defaultSize="32px"
               minSize="120px"
-              collapsedSize="28px"
+              collapsedSize="32px"
               collapsible
-              onResize={(size) => setTerminalOpen(size.inPixels > 34)}
+              className="island island--terminal"
+              onResize={(size) => setTerminalOpen(size.inPixels > 40)}
             >
               <TerminalPanel open={terminalOpen} onToggle={() => run('toggle-terminal')} output={studio.terminal} />
             </Panel>
@@ -157,7 +160,7 @@ export function Workbench({ ref, prefs, studio, draft, onDraftChange, onLocaleCh
         </Panel>
         <Separator className="resize-handle" />
         <Panel id="inspector" panelRef={inspector} defaultSize="380px" minSize="300px" maxSize="720px" collapsible className="pane pane--sidebar" onResize={(size) => setInspectorOpen(size.inPixels > 0)}>
-          <ChatPanel side={side} onSide={setSide} draft={draft} onDraftChange={onDraftChange} composerRef={composer} prefs={prefs} onPrefsChange={onPrefsChange} studio={studio} />
+          <ChatPanel side={side} onSide={setSide} draft={draft} onDraftChange={onDraftChange} composerRef={composer} prefs={prefs} onPrefsChange={onPrefsChange} studio={studio} onOpenFile={showFile} />
         </Panel>
       </Group>
       </div>

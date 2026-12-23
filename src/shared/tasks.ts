@@ -1,7 +1,7 @@
 // Repository, task and event types shared by core and renderer.
 import type { AgentId } from './agents';
 import type { ResponseLanguage } from './types';
-import type { TaskMode } from './modes';
+import type { DeveloperRole, TaskMode } from './modes';
 
 export interface Repository {
   id: string;
@@ -32,15 +32,24 @@ export type TaskState =
   | 'testing'
   | 'ready'
   | 'failed'
-  | 'cancelled';
+  | 'cancelled'
+  // Direct chat: waiting for a message, answering, and waiting for an edit permission.
+  | 'chat'
+  | 'chatting'
+  | 'chat_waiting';
 
 /** A group of files one implementer owns; folders end with "/". Paths are absolute. */
 export interface Workstream {
   name: string;
+  /** The specialist who does this part. */
+  role?: DeveloperRole;
   paths: string[];
 }
 
-export const ACTIVE_STATES: readonly TaskState[] = ['planning', 'preflight', 'implementing', 'reviewing', 'fixing', 'testing'];
+export const ACTIVE_STATES: readonly TaskState[] = ['planning', 'preflight', 'implementing', 'reviewing', 'fixing', 'testing', 'chatting', 'chat_waiting'];
+/** States that wait for the user. */
+export const PENDING_STATES: readonly TaskState[] = ['awaiting_approval', 'needs_decision', 'chat_waiting'];
+export const CHAT_STATES: readonly TaskState[] = ['chat', 'chatting', 'chat_waiting'];
 
 export interface Task {
   id: string;
@@ -114,17 +123,38 @@ export interface ContextPacket {
   memories?: { id: string; kind: string; text: string }[];
 }
 
+/** One line of an edit shown in the chat: context, added or removed. */
+export interface EditLine {
+  type: ' ' | '+' | '-' | '@';
+  text: string;
+}
+
+export interface EditPreview {
+  lines: EditLine[];
+  added: number;
+  removed: number;
+  /** The file does not exist yet. */
+  created: boolean;
+  truncated: boolean;
+}
+
+export type EditDecision = 'allow' | 'allow_all' | 'deny';
+
 export type TaskEventData =
   | { kind: 'user_message'; text: string }
   | { kind: 'context_packet'; packet: ContextPacket }
-  | { kind: 'agent_text'; agent: AgentId; text: string }
+  | { kind: 'agent_text'; agent: AgentId; text: string; stream?: string }
   | { kind: 'tool'; agent: AgentId; name: string; summary: string; decision: 'allow' | 'deny'; stream?: string }
-  | { kind: 'workstreams'; streams: { name: string; paths: string[] }[] }
+  | { kind: 'workstreams'; streams: Workstream[] }
   | { kind: 'external_edit'; path: string; owned: boolean }
   | { kind: 'resumed'; phase: string }
   | { kind: 'alt_plan'; agent: AgentId | 'merged'; text: string }
   | { kind: 'critique'; agent: AgentId; text: string }
   | { kind: 'answer'; agent: AgentId; text: string }
+  /** An edit in a direct chat. `auto`: the chat accepts edits, so no permission was asked. */
+  | { kind: 'edit'; id: string; tool: string; path: string; preview: EditPreview; auto: boolean }
+  /** `expired`: the turn ended before the user decided; nothing was written. */
+  | { kind: 'edit_answer'; id: string; decision: EditDecision | 'expired'; feedback?: string }
   | { kind: 'plan'; text: string }
   | { kind: 'preflight'; results: PreflightResult[] }
   | { kind: 'branch'; repo: string; branch: string; action: string }

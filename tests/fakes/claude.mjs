@@ -34,6 +34,10 @@ const control = (request) =>
     pending.set(id, res);
     out({ type: 'control_request', request_id: id, request });
   });
+if (resume && config.lostSession === resume) {
+  console.error(`No conversation found with session ID: ${resume}`);
+  process.exit(1);
+}
 const sessionId = resume && !fork ? resume : `fake-session-${process.pid}`;
 let turn = 0;
 
@@ -65,8 +69,14 @@ async function handleTurn(text) {
     for (const w of [...writes, ...(isFix ? [] : config.forbiddenWrites ?? [])]) {
       const path = w.path.startsWith('/') ? w.path : resolve(process.cwd(), w.path);
       const hook = await control({ subtype: 'hook_callback', callback_id: 'synapse-scope', input: { hook_event_name: 'PreToolUse', tool_name: 'Write', tool_input: { file_path: path, content: w.content } } });
-      const decision = hook?.hookSpecificOutput?.permissionDecision;
+      let decision = hook?.hookSpecificOutput?.permissionDecision;
       log({ kind: 'hook', tool: 'Write', path, decision, stream, at: Date.now() });
+      if (decision === 'ask') {
+        // Like the real CLI: "ask" from a hook leads to the host's permission request, which waits for a person.
+        const answer = await control({ subtype: 'can_use_tool', tool_name: 'Write', input: { file_path: path, content: w.content } });
+        decision = answer?.behavior;
+        log({ kind: 'permission', path, decision, message: answer?.message });
+      }
       if (decision === 'allow') {
         if (w.pauseBeforeWriteMs) await new Promise((r) => setTimeout(r, w.pauseBeforeWriteMs));
         mkdirSync(dirname(path), { recursive: true });
@@ -83,7 +93,9 @@ async function handleTurn(text) {
     }
     const bash = await control({ subtype: 'hook_callback', callback_id: 'synapse-scope', input: { hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'rm -rf /' } } });
     log({ kind: 'hook', tool: 'Bash', decision: bash?.hookSpecificOutput?.permissionDecision });
-    out({ type: 'assistant', message: { content: [{ type: 'text', text: config.doneText ?? 'Değişiklikleri yaptım.' }] } });
+    const done = config.doneText ?? 'Değişiklikleri yaptım.';
+    if (args.includes('--include-partial-messages')) out({ type: 'stream_event', event: { type: 'content_block_delta', delta: { type: 'text_delta', text: done } } });
+    out({ type: 'assistant', message: { content: [{ type: 'text', text: done }] } });
   }
   out({ type: 'result', subtype: 'success', is_error: false, result: config.resultText ?? 'ok', session_id: sessionId, usage: { input_tokens: 10, output_tokens: 20, cache_read_input_tokens: 30, cache_creation_input_tokens: 0 }, permission_denials: denials });
 }

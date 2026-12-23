@@ -35,6 +35,7 @@ export default defineConfig({
     resolve: { alias: shared },
     plugins: [react(), devCsp()],
     server: { host: '127.0.0.1', strictPort: false },
-    build: { rollupOptions: { input: resolve('src/renderer/index.html') } },
+    // The CSP allows fonts from the app itself only, so none may be inlined as data: URLs.
+    build: { assetsInlineLimit: 0, rollupOptions: { input: resolve('src/renderer/index.html') } },
   },
 });

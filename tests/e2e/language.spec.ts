@@ -36,6 +36,7 @@ async function createPlannedTask(page: Page, prompt: string) {
   await page.getByRole('button', { name: 'Repo bağla' }).click();
   await page.getByRole('button', { name: 'Yerel klasör seç…' }).click();
   await expect(page.getByRole('navigation').getByText(repo.split('/').pop()!)).toBeVisible();
+  await page.getByRole('radio', { name: 'Görev' }).click();
   await page.getByRole('textbox', { name: 'Mesaj' }).fill(prompt);
   await page.getByRole('button', { name: 'Görev oluştur' }).click();
   await expect(page.getByRole('region', { name: 'Gönderilecek context' })).toBeVisible();
@@ -79,7 +80,7 @@ test('acceptance: switching language keeps draft, reply language and a real pend
   await page.getByRole('button', { name: /^Türkçe/ }).click();
   await createPlannedTask(page, 'Etkinlik listesine filtre ekle');
   // Pending approvals live on the side panel's Agents tab; the chat tab holds the composer.
-  const pending = () => page.getByRole('complementary').getByRole('button', { name: /Etkinlik listesine filtre ekle/ });
+  const pending = () => page.getByTestId(/^approval-/).filter({ hasText: 'Etkinlik listesine filtre ekle' });
   await page.getByRole('tab', { name: 'Ajanlar' }).click();
   await expect(pending()).toContainText('Onay bekliyor');
   await page.getByRole('tab', { name: 'Sohbet' }).click();
@@ -112,7 +113,7 @@ test('acceptance: switching language keeps draft, reply language and a real pend
   await expect(second.page.locator('html')).toHaveAttribute('lang', 'en');
   await expect(second.page.getByRole('combobox', { name: 'Reply language' })).toHaveValue('tr');
   await second.page.getByRole('tab', { name: 'Agents' }).click();
-  await expect(second.page.getByRole('complementary').getByRole('button', { name: /Etkinlik listesine filtre ekle/ })).toContainText('Awaiting approval');
+  await expect(second.page.getByTestId(/^approval-/).filter({ hasText: 'Etkinlik listesine filtre ekle' })).toContainText('Awaiting approval');
   await second.app.close();
 });
 
@@ -135,7 +136,7 @@ test('approved task runs implement → review → tests and shows evidence, diff
   await page.screenshot({ path: join(SHOTS, '04-task-ready-tr.png') });
 
   await page.getByRole('tab', { name: 'Diff' }).click();
-  await expect(page.locator('.diff__add').filter({ hasText: '+export const filtre = true;' })).toBeVisible();
+  await expect(page.locator('.edit__line--add').filter({ hasText: 'export const filtre = true;' })).toBeVisible();
   await page.screenshot({ path: join(SHOTS, '05-diff-tr.png') });
 
   // The same screens in the dark theme, chosen from the command palette.
@@ -155,6 +156,7 @@ test('a non-subscription billing source blocks agents in the UI and sends nothin
   await expect(page.getByTestId('agent-claude')).toContainText('API anahtarı üzerinden ücretlendirildiği');
   await page.getByRole('button', { name: 'Repo bağla' }).click();
   await page.getByRole('button', { name: 'Yerel klasör seç…' }).click();
+  await page.getByRole('radio', { name: 'Görev' }).click();
   await page.getByRole('textbox', { name: 'Mesaj' }).fill('x');
   await page.getByRole('button', { name: 'Görev oluştur' }).click();
   await page.getByRole('button', { name: 'Gönder ve planla' }).click();

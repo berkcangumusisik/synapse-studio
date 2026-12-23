@@ -2,22 +2,27 @@ import { useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
 import type { MessageKey } from '@shared/i18n';
 import { useI18n } from '../i18n';
 import type { Studio } from '../studio';
-import { deriveScene, type Person, type Spot } from '../office';
+import { deriveScene, type DeveloperId, type Person } from '../office';
+import { personName } from './TeamList';
 
 // A top-down pixel-art office. Every sprite is original and drawn here as a grid of palette letters;
-// the room is 30×17 tiles of 16 px, scaled up with crisp edges. People move only on real task events.
+// the room is 36×21 tiles of 16 px, scaled up with crisp edges. People move only on real task events.
 
 const TILE = 16;
-const W = 30 * TILE;
-const H = 17 * TILE;
+const W = 36 * TILE;
+const H = 21 * TILE;
 
 type Palette = Record<string, string>;
 
 const BASE: Palette = { k: '#1d1b26', s: '#f2c79b', S: '#d9a174', e: '#1d1b26', w: '#ffffff', p: '#2f3446', P: '#242838', b: '#141218' };
 const LOOKS: Record<Person['id'] | 'you', Palette> = {
-  claude: { h: '#6b3f26', H: '#4e2c1a', c: '#d97757', C: '#b4573a' },
+  // Shirt colours match the role colours used in the team list.
+  frontend: { h: '#6b3f26', H: '#4e2c1a', c: '#e07b53', C: '#b85a37' },
+  backend: { h: '#1f1c24', H: '#121016', c: '#4c8df6', C: '#2f69c9', s: '#c98e62', S: '#a9714a' },
+  mobile: { h: '#c4573c', H: '#96402b', c: '#a06ee8', C: '#7b4bc2' },
+  tests: { h: '#d8c49a', H: '#b09b70', c: '#e3b341', C: '#b8892a', s: '#8d5a3b', S: '#6f452c' },
   codex: { h: '#2b2b30', H: '#18181c', c: '#10a37f', C: '#0b7a5f' },
-  synapse: { h: '#e0b04f', H: '#b88a2e', c: '#5b6cf0', C: '#4152c9' },
+  synapse: { h: '#9aa1b3', H: '#767d90', c: '#5a6075', C: '#42475a' },
   you: { h: '#3a2a20', H: '#261a13', c: '#7b8494', C: '#5c6472' },
 };
 
@@ -48,6 +53,35 @@ const legs = (frame: string[], a: string[]) => [...frame.slice(0, 15), ...a];
 const WALK_A = ['.kppk..kppk.', '.kbbk..kppk.', '.......kbbk.'];
 const WALK_B = ['.kppk..kppk.', '.kppk..kbbk.', '.kbbk.......'];
 
+// 16×26 potted plant with arching leaves.
+const PLANT = [
+  '.......d........',
+  '...d..dgd...d...',
+  '..dgd.dgd..dgd..',
+  '..dggddld.dggd..',
+  '...dggdlgdggd...',
+  '.dd.dlgdlglgd.d.',
+  'dggd.dlglgld.dgd',
+  '.dggdddglgdddggd',
+  '..dllgddlgdgllgd',
+  '...ddlgdgglgldd.',
+  '.dddd.dglgdd....',
+  'dgglgd.dgd.ddd..',
+  '.ddglgddgddglgd.',
+  '...ddlgdgdglldgd',
+  '.....ddggdgdd.d.',
+  '.......dgd......',
+  '...wwwwwwwwww...',
+  '...WpppppppWW...',
+  '....wwwwwwWW....',
+  '....wwwwwwWW....',
+  '....wwwwwwWW....',
+  '.....wwwwWW.....',
+  '.....wwwwWW.....',
+  '.....WWWWWW.....',
+];
+const PLANT_COLORS: Palette = { d: '#1f5a3e', g: '#34875c', l: '#5fbf8a', w: '#d6dae6', W: '#9aa1b3', p: '#4a3a2e' };
+
 /** Turns a sprite grid into one <path> per colour. */
 function Sprite({ rows, palette }: { rows: string[]; palette: Palette }) {
   const paths = useMemo(() => {
@@ -71,40 +105,56 @@ function Sprite({ rows, palette }: { rows: string[]; palette: Palette }) {
 }
 
 // Where people stand (feet, in room pixels). Desk seats face the monitors (backs to the viewer).
-const DESKS = { you: 2, claude: 10, codex: 18 } as const;
-const seat = (left: number) => ({ x: (left + 2) * TILE, y: 8 * TILE + 6 });
-type Place = Spot | 'shelf';
-const PLACES: Record<Place, { x: number; y: number; sit?: boolean; back?: boolean }> = {
-  user: { ...seat(DESKS.you), sit: true, back: true },
-  claudeDesk: { ...seat(DESKS.claude), sit: true, back: true },
-  codexDesk: { ...seat(DESKS.codex), sit: true, back: true },
-  visitUser: { x: (DESKS.you + 4) * TILE + 10, y: 8 * TILE + 10 },
-  visitClaude: { x: (DESKS.claude + 4) * TILE + 10, y: 8 * TILE + 10 },
-  visitCodex: { x: (DESKS.codex + 4) * TILE + 10, y: 8 * TILE + 10 },
-  meetingLeft: { x: 11 * TILE, y: 13 * TILE + 4 },
-  meetingRight: { x: 15 * TILE + 8, y: 13 * TILE + 4 },
-  bench: { x: 25 * TILE, y: 11 * TILE + 4 },
-  shelf: { x: 26 * TILE, y: 5 * TILE + 6, back: true },
-  lounge1: { x: 22 * TILE + 8, y: 15 * TILE + 6 },
-  lounge2: { x: 25 * TILE, y: 15 * TILE + 8 },
-  lounge3: { x: 27 * TILE + 8, y: 15 * TILE + 6 },
+// Two rows of desks, each with its own aisle in front.
+type DeskId = DeveloperId | 'codex' | 'you';
+const DESKS: Record<DeskId, { x: number; y: number }> = {
+  you: { x: 2, y: 5 },
+  frontend: { x: 9, y: 5 },
+  backend: { x: 15, y: 5 },
+  codex: { x: 21, y: 5 },
+  mobile: { x: 9, y: 12 },
+  tests: { x: 15, y: 12 },
 };
-const AISLE_Y = 10 * TILE + 4;
-const SPEED = 48; // room pixels per second
+const AISLES = [10 * TILE + 4, 17 * TILE + 2];
+/** Clear columns that connect the two aisles. */
+const CORRIDORS = [7.5 * TILE, 21 * TILE + 8];
+const SPEED = 60; // room pixels per second
+
+interface Place {
+  x: number;
+  y: number;
+  aisle: 0 | 1;
+  sit?: boolean;
+  back?: boolean;
+}
+const deskEntries = Object.entries(DESKS) as [DeskId, { x: number; y: number }][];
+const LOUNGE = ['frontend', 'backend', 'mobile', 'tests', 'codex', 'synapse'];
+const PLACES: Record<string, Place> = {
+  ...Object.fromEntries(
+    deskEntries.flatMap(([id, d]) => {
+      const aisle = d.y === 5 ? 0 : 1;
+      return [
+        [`desk:${id}`, { x: (d.x + 2) * TILE, y: (d.y + 3) * TILE + 6, aisle, sit: true, back: true }],
+        [`visit:${id}`, { x: (d.x + 4) * TILE + 10, y: (d.y + 3) * TILE + 10, aisle }],
+      ];
+    }),
+  ),
+  ...Object.fromEntries(LOUNGE.map((id, i) => [`lounge:${id}`, { x: (24.2 + i * 2) * TILE, y: (i % 2 ? 19.4 : 18.7) * TILE, aisle: 1 }])),
+  meetingLeft: { x: 1.6 * TILE, y: 18.6 * TILE, aisle: 1 },
+  meetingRight: { x: 7 * TILE, y: 18.6 * TILE, aisle: 1 },
+  bench: { x: 29 * TILE, y: 11 * TILE + 4, aisle: 0 },
+  shelf: { x: 31 * TILE, y: 5 * TILE + 6, aisle: 0, back: true },
+};
 
 export function OfficeView({ studio }: { studio: Studio }) {
   const { t } = useI18n();
   const people = deriveScene(studio.tasks, studio.latestEvents);
   const working = ['writing', 'reading', 'reviewing', 'thinking', 'denied'];
-  const screenOn = (desk: Spot) => people.some((p) => p.spot === desk && working.includes(p.activity));
+  const screenOn = (desk: DeskId) => desk === 'you' || people.some((p) => p.spot === `desk:${desk}` && working.includes(p.activity));
   const benchOn = people.some((p) => p.id === 'synapse' && p.spot === 'bench');
-  const activeTask = [...studio.tasks].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).find((task) => !['planned', 'ready', 'cancelled', 'failed'].includes(task.state));
+  const activeTask = people.find((p) => p.task && p.activity !== 'idle')?.task;
   const busy = people.filter((p) => p.activity !== 'idle').length;
-  const usage = (id: Person['id']) => {
-    if (id === 'synapse') return null;
-    const used = (studio.agents?.limits[id]?.windows ?? []).map((w) => w.usedPercent ?? 0);
-    return used.length ? Math.max(...used) : null;
-  };
+  const crowd: Record<string, number> = {};
   return (
     <div className="pixel-office">
       <header className="pixel-office__head">
@@ -114,27 +164,29 @@ export function OfficeView({ studio }: { studio: Studio }) {
       </header>
       <div className="pixel-office__stage">
         <svg className="pixel-office__room" viewBox={`0 0 ${W} ${H}`} shapeRendering="crispEdges" role="img" aria-label={t('office.title')}>
-          <Room screenOn={screenOn} benchOn={benchOn} task={activeTask?.title} t={t} />
-          <Walker id="you" place="user" activity="writing" sign="none" label={t('office.you')} />
+          <Room screenOn={screenOn} benchOn={benchOn} task={activeTask?.title} deskLabel={(id) => (id === 'you' ? t('office.you') : personName(t, id))} />
+          <Walker id="you" place="desk:you" activity="writing" sign="none" label={t('office.you')} />
           {people.map((p) => {
-            const place: Place = p.activity === 'reading' && (p.spot === 'claudeDesk' || p.spot === 'codexDesk') ? 'shelf' : p.spot;
-            return <Walker key={p.id} id={p.id} place={place} activity={p.activity} sign={p.sign} label={p.id === 'synapse' ? 'Synapse' : t(`agent.${p.id}`)} usage={usage(p.id)} />;
+            const place = p.activity === 'reading' && p.spot === `desk:${p.id}` ? 'shelf' : p.spot;
+            // People who share a spot stand side by side.
+            const offset = (crowd[place] = (crowd[place] ?? -1) + 1) * 16;
+            return <Walker key={p.id} id={p.id} place={place} offset={offset} activity={p.activity} sign={p.sign} label={personName(t, p.id)} />;
           })}
           <DeskFronts />
         </svg>
         {people.map((p) => (
           <span key={p.id} className="sr-only" data-testid={`desk-${p.id}`} data-spot={p.spot}>
-            {p.id === 'synapse' ? 'Synapse' : t(`agent.${p.id}`)}: {t(`office.${p.activity}` as MessageKey)}
-            {p.task ? ` · ${p.task.title}` : ''}
+            {personName(t, p.id)}: {t(`office.${p.activity}` as MessageKey)}
+            {p.task ? ` · ${p.stream ?? p.task.title}` : ''}
           </span>
         ))}
       </div>
       <ul className="pixel-office__legend">
         {people.map((p) => (
-          <li key={p.id}>
+          <li key={p.id} className={p.activity === 'idle' ? 'pixel-office__idle' : ''}>
             <span className="pixel-office__swatch" style={{ background: LOOKS[p.id].c }} aria-hidden="true" />
-            <strong>{p.id === 'synapse' ? 'Synapse' : t(`agent.${p.id}`)}</strong>
-            <span>{t(`office.${p.activity}` as MessageKey)}</span>
+            <strong>{personName(t, p.id)}</strong>
+            <span>{p.stream ? `${p.stream} · ` : ''}{t(`office.${p.activity}` as MessageKey)}</span>
           </li>
         ))}
       </ul>
@@ -142,22 +194,30 @@ export function OfficeView({ studio }: { studio: Studio }) {
   );
 }
 
-function Walker({ id, place, activity, sign, label, usage }: { id: Person['id'] | 'you'; place: Place; activity: string; sign: Person['sign']; label: string; usage?: number | null }) {
-  const target = PLACES[place];
+function Walker({ id, place, activity, sign, label, offset = 0 }: { id: Person['id'] | 'you'; place: string; activity: string; sign: Person['sign']; label: string; offset?: number }) {
+  const base = PLACES[place]!;
+  const target = { ...base, x: base.x + offset };
+  const aisle = useRef(base.aisle);
   const [pos, setPos] = useState({ x: target.x, y: target.y });
   const [moving, setMoving] = useState<{ ms: number; up: boolean } | null>(null);
   const timers = useRef<number[]>([]);
   useEffect(() => {
-    // Walk along the aisle: out to the corridor, across, then in to the target.
+    // Walk along the aisles: out, across (through a corridor when the rows differ), then in to the target.
     timers.current.forEach(clearTimeout);
     timers.current = [];
     const from = pos;
     if (from.x === target.x && from.y === target.y) return;
+    const start = AISLES[aisle.current]!;
+    const goal = AISLES[target.aisle]!;
+    const middle = (from.x + target.x) / 2;
+    const corridor = CORRIDORS.reduce((a, b) => (Math.abs(b - middle) < Math.abs(a - middle) ? b : a));
     const path = [
-      { x: from.x, y: AISLE_Y },
-      { x: target.x, y: AISLE_Y },
+      { x: from.x, y: start },
+      ...(start === goal ? [] : [{ x: corridor, y: start }, { x: corridor, y: goal }]),
+      { x: target.x, y: goal },
       { x: target.x, y: target.y },
     ];
+    aisle.current = target.aisle;
     let at = from;
     let delay = 0;
     for (const step of path) {
@@ -176,7 +236,7 @@ function Walker({ id, place, activity, sign, label, usage }: { id: Person['id'] 
     timers.current.push(window.setTimeout(() => setMoving(null), delay));
     return () => timers.current.forEach(clearTimeout);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [place]);
+  }, [place, offset]);
 
   const palette = useMemo(() => ({ ...BASE, ...LOOKS[id] }), [id]);
   const arrived = !moving;
@@ -204,14 +264,11 @@ function Walker({ id, place, activity, sign, label, usage }: { id: Person['id'] 
           <Sprite rows={frame} palette={palette} />
         </g>
       )}
-      <text x="6" y="-4" textAnchor="middle" className="walker2__name">
-        {label}
-      </text>
-      {usage !== null && usage !== undefined && (
-        <g transform="translate(-3 -2)">
-          <rect width="18" height="2" fill="#1d1b26" />
-          <rect width={Math.max(1, Math.round((18 * Math.min(100, usage)) / 100))} height="2" fill={usage >= 95 ? '#e5484d' : usage >= 75 ? '#f5a524' : '#46c46d'} />
-        </g>
+      {/* At a desk the sign above it already carries the name. */}
+      {!sitting && (
+        <text x="6" y="-4" textAnchor="middle" className="walker2__name">
+          {label}
+        </text>
       )}
       {sign !== 'none' && arrived && <Bubble sign={sign} />}
       {sign === 'none' && arrived && activity === 'thinking' && <Bubble sign="thinking" />}
@@ -234,131 +291,152 @@ function Bubble({ sign }: { sign: Person['sign'] | 'thinking' }) {
 }
 
 /** Static room: floor, walls, windows, furniture. Desk fronts are drawn later, over seated legs. */
-function Room({ screenOn, benchOn, task, t }: { screenOn: (desk: Spot) => boolean; benchOn: boolean; task?: string; t: ReturnType<typeof useI18n>['t'] }) {
+function Room({ screenOn, benchOn, task, deskLabel }: { screenOn: (desk: DeskId) => boolean; benchOn: boolean; task?: string; deskLabel: (id: DeskId) => string }) {
   const floor = useMemo(() => {
     const tiles: ReactElement[] = [];
-    for (let ty = 3; ty < 17; ty++)
-      for (let tx = 0; tx < 30; tx++) {
-        const plank = (tx + (ty % 2) * 2) % 4;
-        tiles.push(<rect key={`${tx}-${ty}`} x={tx * TILE} y={ty * TILE} width={TILE} height={TILE} fill={plank === 0 ? '#7a5638' : plank === 2 ? '#73502f' : '#7e5a3b'} />);
-        tiles.push(<rect key={`s${tx}-${ty}`} x={tx * TILE} y={ty * TILE + 15} width={TILE} height={1} fill="#5e4129" />);
-        if (plank === 0) tiles.push(<rect key={`v${tx}-${ty}`} x={tx * TILE} y={ty * TILE} width={1} height={TILE} fill="#5e4129" />);
-      }
+    // Large two-tone slabs keep the floor calm behind the people.
+    for (let ty = 3; ty < 21; ty += 2)
+      for (let tx = 0; tx < 36; tx += 2)
+        tiles.push(<rect key={`${tx}-${ty}`} x={tx * TILE} y={ty * TILE} width={2 * TILE - 1} height={2 * TILE - 1} fill={(tx / 2 + (ty - 3) / 2) % 2 ? '#272a35' : '#2b2e3a'} />);
     return tiles;
   }, []);
-  const desks: { left: number; spot: Spot; label: string }[] = [
-    { left: DESKS.you, spot: 'user', label: t('office.you') },
-    { left: DESKS.claude, spot: 'claudeDesk', label: 'Claude' },
-    { left: DESKS.codex, spot: 'codexDesk', label: 'Codex' },
-  ];
   return (
     <g>
+      <rect x="0" y="0" width={W} height={H} fill="#20222c" />
       {floor}
-      {/* wall */}
-      <rect x="0" y="0" width={W} height={3 * TILE} fill="#3b3a4f" />
-      <rect x="0" y={3 * TILE - 4} width={W} height="4" fill="#2a2939" />
-      <rect x="0" y={3 * TILE} width={W} height="2" fill="rgb(0 0 0 / 30%)" />
-      {[3, 9, 15].map((tx) => (
+      {/* wall with a warm light strip */}
+      <rect x="0" y="0" width={W} height={3 * TILE} fill="#171922" />
+      <rect x="0" y={3 * TILE - 5} width={W} height="1" fill="#e8b98a" opacity="0.55" />
+      <rect x="0" y={3 * TILE - 4} width={W} height="4" fill="#0f1117" />
+      <rect x="0" y={3 * TILE} width={W} height="8" fill="rgb(232 185 138 / 5%)" />
+      {/* floor-to-ceiling windows over the city */}
+      {[2, 9, 15, 21].map((tx, n) => (
         <g key={tx}>
-          <rect x={tx * TILE} y="8" width={4 * TILE} height="26" fill="#22212d" />
-          <rect x={tx * TILE + 2} y="10" width={4 * TILE - 4} height="22" fill="#28406b" />
-          <rect x={tx * TILE + 2} y="10" width={4 * TILE - 4} height="6" fill="#33528a" />
-          <rect x={tx * TILE + 10} y="14" width="1" height="1" fill="#f4efe6" />
-          <rect x={tx * TILE + 40} y="20" width="1" height="1" fill="#f4efe6" />
-          <rect x={tx * TILE + 2 * TILE - 1} y="10" width="2" height="22" fill="#22212d" />
-          <rect x={tx * TILE - 2} y="34" width={4 * TILE + 4} height="3" fill="#4a4860" />
+          <rect x={tx * TILE - 4} y="5" width={4 * TILE + 8} height="34" fill="#0c0e14" />
+          <rect x={tx * TILE - 2} y="7" width={4 * TILE + 4} height="30" fill="#18264a" />
+          <rect x={tx * TILE - 2} y="7" width={4 * TILE + 4} height="10" fill="#131d3a" />
+          <rect x={tx * TILE - 2} y="27" width={4 * TILE + 4} height="10" fill="#2a3a66" />
+          {[0, 1, 2, 3, 4, 5, 6].map((i) => {
+            const h = 8 + ((i * 7 + n * 5) % 13);
+            return (
+              <g key={i}>
+                <rect x={tx * TILE - 1 + i * 9} y={37 - h} width="8" height={h} fill="#0e1428" />
+                <rect x={tx * TILE + 1 + i * 9} y={40 - h} width="1" height="1" fill="#f3c988" />
+                <rect x={tx * TILE + 4 + i * 9} y={42 - h + (i % 2)} width="1" height="1" fill={i % 3 ? '#f3c988' : '#8fb4ff'} />
+              </g>
+            );
+          })}
+          <rect x={tx * TILE + 2 * TILE - 1} y="7" width="2" height="30" fill="#0c0e14" />
         </g>
       ))}
-      {/* clock */}
-      <rect x={21 * TILE + 4} y="12" width="16" height="16" fill="#1d1b26" />
-      <rect x={21 * TILE + 5} y="13" width="14" height="14" fill="#e9e4da" />
-      <rect x={21 * TILE + 12} y="15" width="1" height="6" fill="#1d1b26" />
-      <rect x={21 * TILE + 12} y="20" width="4" height="1" fill="#1d1b26" />
       {/* bookshelf (research corner) */}
-      <rect x={24 * TILE} y="4" width={5 * TILE} height={3 * TILE + 10} fill="#4b3322" />
+      <rect x={28.5 * TILE} y="3" width={5 * TILE} height={3 * TILE + 10} fill="#3a3f50" />
       {[0, 1, 2].map((row) => (
         <g key={row}>
-          <rect x={24 * TILE + 3} y={8 + row * 18} width={5 * TILE - 6} height="14" fill="#2a1d13" />
-          {Array.from({ length: 14 }, (_, i) => (
-            <rect key={i} x={24 * TILE + 4 + i * 5.3} y={10 + row * 18 + (i % 3)} width="4" height={12 - (i % 3)} fill={['#d97757', '#5b6cf0', '#10a37f', '#e0b04f', '#c45b8a', '#6aa0d8'][(i + row) % 6]} />
-          ))}
+          <rect x={28.5 * TILE + 3} y={7 + row * 18} width={5 * TILE - 6} height="14" fill="#14161e" />
+          {Array.from({ length: 14 }, (_, i) =>
+            (i + row * 5) % 9 === 0 ? null : (
+              <rect key={i} x={28.5 * TILE + 4 + i * 5} y={9 + row * 18 + (i % 3)} width="4" height={12 - (i % 3)} fill={['#d97757', '#5b6cf0', '#10a37f', '#e0b04f', '#8a8fa3', '#6aa0d8'][(i + row) % 6]} />
+            ),
+          )}
         </g>
       ))}
-      {/* desks with monitors */}
-      {desks.map((d) => {
-        const x = d.left * TILE;
-        const on = screenOn(d.spot) || d.spot === 'user';
+      {/* rugs under the desk rows */}
+      <rect x={8.5 * TILE} y={7 * TILE + 8} width={17 * TILE} height={TILE + 12} fill="#323648" />
+      <rect x={8.5 * TILE} y={14 * TILE + 8} width={11 * TILE} height={TILE + 12} fill="#323648" />
+      {/* desks: pale tops, slim legs, two monitors for the developers */}
+      {deskEntries.map(([id, d]) => {
+        const x = d.x * TILE;
+        const y = d.y * TILE;
+        const on = screenOn(id);
+        const accent = id === 'you' ? '#8a93a6' : id === 'codex' ? LOOKS.codex.c! : LOOKS[id].c!;
         return (
-          <g key={d.spot}>
-            <rect x={x} y={5 * TILE} width={4 * TILE} height={2 * TILE} fill="#5b3f2a" />
-            <rect x={x} y={5 * TILE} width={4 * TILE} height="3" fill="#71503a" />
-            <rect x={x + 20} y={5 * TILE - 10} width="24" height="17" fill="#121119" />
-            <rect x={x + 22} y={5 * TILE - 8} width="20" height="13" fill={on ? '#0f1b2e' : '#252a38'} />
-            {on &&
-              [0, 1, 2, 3].map((i) => (
-                <rect key={i} className="pixel-office__code" style={{ animationDelay: `${i * 0.3}s` }} x={x + 24} y={5 * TILE - 6 + i * 3} width={[12, 16, 8, 14][i]} height="1" fill={['#7ee787', '#79c0ff', '#ffa657', '#d2a8ff'][i]} />
-              ))}
-            {on && <rect x={x + 18} y={5 * TILE - 12} width="28" height="21" fill="rgb(121 192 255 / 10%)" />}
-            <rect x={x + 30} y={5 * TILE + 7} width="4" height="4" fill="#121119" />
-            <rect x={x + 22} y={5 * TILE + 14} width="20" height="4" fill="#9c968c" />
-            <rect x={x + 50} y={5 * TILE + 8} width="6" height="6" fill="#e9e4da" />
-            <rect x={x + 6} y={5 * TILE + 10} width="10" height="12" fill="#d8d2c6" />
-            <rect x={x + 24} y={8 * TILE - 4} width="16" height="12" fill="#2b2f3d" />
-            <text x={x + 32} y={4 * TILE - 4} textAnchor="middle" className="pixel-office__label">
-              {d.label}
+          <g key={id}>
+            <rect x={x - 2} y={y + 2 * TILE} width={4 * TILE + 4} height="4" fill="rgb(0 0 0 / 25%)" />
+            <rect x={x} y={y} width={4 * TILE} height={2 * TILE - 4} fill="#aeb4c4" />
+            <rect x={x} y={y} width={4 * TILE} height="2" fill="#cfd4e0" />
+            <rect x={x} y={y + 2 * TILE - 6} width={4 * TILE} height="6" fill="#6f7688" />
+            {[8, 33].map((dx, m) => (
+              <g key={dx}>
+                <rect x={x + dx} y={y - 11} width="23" height="16" fill="#0a0b10" />
+                <rect x={x + dx + 1} y={y - 10} width="21" height="13" fill={on ? '#101a2e' : '#1a1d27'} />
+                {on &&
+                  [0, 1, 2, 3].map((i) => (
+                    <rect key={i} className="pixel-office__code" style={{ animationDelay: `${(i + m * 2) * 0.3}s` }} x={x + dx + 3 + (i % 2) * 2} y={y - 8 + i * 3} width={[11, 15, 8, 13][(i + m) % 4]} height="1" fill={['#7ee787', '#79c0ff', '#ffa657', '#d2a8ff'][(i + m) % 4]} />
+                  ))}
+                <rect x={x + dx + 10} y={y + 5} width="3" height="3" fill="#0a0b10" />
+              </g>
+            ))}
+            {on && <rect x={x + 4} y={y - 14} width="56" height="24" fill="rgb(121 192 255 / 8%)" />}
+            <rect x={x + 20} y={y + 13} width="22" height="5" fill="#eef0f6" />
+            <rect x={x + 46} y={y + 13} width="4" height="5" fill="#eef0f6" />
+            <rect x={x + 5} y={y + 12} width="6" height="6" fill={accent} />
+            <rect x={x + 24} y={y + 3 * TILE - 6} width="16" height="13" fill="#11131a" />
+            <rect x={x + 22} y={y + 3 * TILE - 2} width="20" height="3" fill="#1d202b" />
+            <text x={x + 32} y={y - 17} textAnchor="middle" className="pixel-office__label">
+              {deskLabel(id)}
             </text>
           </g>
         );
       })}
       {/* whiteboard with the active task */}
-      <rect x={5 * TILE} y={11 * TILE} width={4 * TILE} height={2 * TILE + 4} fill="#6d7180" />
-      <rect x={5 * TILE + 2} y={11 * TILE + 2} width={4 * TILE - 4} height={2 * TILE} fill="#eef0f4" />
-      <rect x={5 * TILE + 6} y={13 * TILE + 4} width="2" height="12" fill="#4a4e5a" />
-      <rect x={9 * TILE - 8} y={13 * TILE + 4} width="2" height="12" fill="#4a4e5a" />
+      <rect x={2 * TILE} y={11 * TILE} width={4 * TILE + 8} height={2 * TILE + 10} fill="#0f1117" />
+      <rect x={2 * TILE + 2} y={11 * TILE + 2} width={4 * TILE + 4} height={2 * TILE + 6} fill="#e9ebf2" />
+      <rect x={2 * TILE + 6} y={13 * TILE + 10} width="2" height="10" fill="#4a4e5a" />
+      <rect x={6 * TILE} y={13 * TILE + 10} width="2" height="10" fill="#4a4e5a" />
       {task && (
-        <foreignObject x={5 * TILE + 4} y={11 * TILE + 3} width={4 * TILE - 8} height={2 * TILE - 2}>
+        <foreignObject x={2 * TILE + 4} y={11 * TILE + 3} width={4 * TILE} height={2 * TILE + 4}>
           <div className="pixel-office__board">{task}</div>
         </foreignObject>
       )}
       {/* meeting table */}
-      <rect x={11 * TILE + 4} y={12 * TILE + 4} width={4 * TILE} height={TILE + 8} fill="#4e3221" />
-      <rect x={11 * TILE + 4} y={12 * TILE + 4} width={4 * TILE} height="3" fill="#664330" />
-      <rect x={12 * TILE + 8} y={12 * TILE + 10} width="10" height="8" fill="#d8d2c6" />
+      <rect x={2.4 * TILE} y={18 * TILE + 2} width={3.9 * TILE} height={TILE + 8} fill="#6f7688" />
+      <rect x={2.4 * TILE} y={17.6 * TILE} width={3.9 * TILE} height={TILE + 6} fill="#aeb4c4" />
+      <rect x={3.4 * TILE} y={18 * TILE} width="12" height="8" fill="#20222c" />
+      <rect x={5 * TILE} y={18 * TILE + 4} width="5" height="5" fill="#d97757" />
       {/* server racks (tests and checks) */}
       {[0, 1].map((i) => (
         <g key={i}>
-          <rect x={(26 + i * 2) * TILE - 4} y={8 * TILE} width="28" height={3 * TILE} fill="#16181f" />
-          {[0, 1, 2, 3, 4].map((r) => (
-            <g key={r}>
-              <rect x={(26 + i * 2) * TILE} y={8 * TILE + 4 + r * 9} width="20" height="6" fill="#262a35" />
-              <rect className={benchOn ? 'pixel-office__led' : ''} style={{ animationDelay: `${(r + i) * 0.17}s` }} x={(26 + i * 2) * TILE + 2} y={8 * TILE + 6 + r * 9} width="2" height="2" fill={benchOn ? '#46c46d' : '#3a3f4e'} />
+          <rect x={(30.5 + i * 2.2) * TILE} y={8 * TILE} width="30" height={3 * TILE + 4} fill="#0c0e14" />
+          {[0, 1, 2, 3, 4].map((row) => (
+            <g key={row}>
+              <rect x={(30.5 + i * 2.2) * TILE + 3} y={8 * TILE + 4 + row * 9} width="24" height="7" fill="#1c2029" />
+              <rect className={benchOn ? 'pixel-office__led' : ''} style={{ animationDelay: `${(row + i) * 0.17}s` }} x={(30.5 + i * 2.2) * TILE + 6} y={8 * TILE + 6 + row * 9} width="2" height="2" fill={benchOn ? '#46c46d' : '#3a3f4e'} />
+              <rect x={(30.5 + i * 2.2) * TILE + 11} y={8 * TILE + 7 + row * 9} width="12" height="1" fill="#2e3442" />
             </g>
           ))}
         </g>
       ))}
-      {/* lounge: rug, sofa, coffee */}
-      <rect x={20 * TILE} y={13 * TILE + 8} width={10 * TILE - 8} height={3 * TILE} fill="#33396a" />
-      <rect x={20 * TILE + 4} y={13 * TILE + 12} width={10 * TILE - 16} height={3 * TILE - 8} fill="#3d447a" />
-      <rect x={21 * TILE} y={13 * TILE + 2} width={7 * TILE} height="12" fill="#6e3530" />
-      <rect x={21 * TILE} y={13 * TILE + 2} width={7 * TILE} height="3" fill="#86433c" />
-      <rect x={19 * TILE + 4} y={11 * TILE} width="16" height="26" fill="#23262f" />
-      <rect x={19 * TILE + 7} y={11 * TILE + 4} width="10" height="6" fill="#46c46d" />
-      <rect x={19 * TILE + 9} y={11 * TILE + 16} width="6" height="6" fill="#e9e4da" />
+      {/* lounge: rug, sofa, coffee bar */}
+      <rect x={23 * TILE} y={15.6 * TILE} width={12.5 * TILE} height={4.8 * TILE} fill="#2f3560" />
+      <rect x={23 * TILE + 4} y={15.6 * TILE + 4} width={12.5 * TILE - 8} height={4.8 * TILE - 8} fill="#363d6e" />
+      <rect x={25 * TILE} y={14.4 * TILE} width={8.5 * TILE} height="24" fill="#b4573a" />
+      <rect x={25 * TILE} y={14.4 * TILE} width={8.5 * TILE} height="8" fill="#d97757" />
+      {[0, 1, 2].map((i) => (
+        <rect key={i} x={25 * TILE + 4 + i * 44} y={14.4 * TILE + 9} width="41" height="10" fill="#c96442" />
+      ))}
+      <rect x={22 * TILE} y={11.4 * TILE} width={4.5 * TILE} height="20" fill="#6f7688" />
+      <rect x={22 * TILE} y={11.2 * TILE} width={4.5 * TILE} height="12" fill="#aeb4c4" />
+      <rect x={22.4 * TILE} y={10.4 * TILE} width="16" height="18" fill="#0c0e14" />
+      <rect x={22.4 * TILE + 3} y={10.4 * TILE + 3} width="10" height="4" fill="#46c46d" />
+      <rect x={24.4 * TILE} y={11.3 * TILE} width="5" height="5" fill="#eef0f6" />
+      <rect x={25.2 * TILE} y={11.3 * TILE} width="5" height="5" fill="#d97757" />
       {/* plants */}
       {[
-        [1, 15],
-        [17, 15],
-        [1, 4],
-        [29, 7],
+        [0.9, 4.6],
+        [27, 4.6],
+        [35, 4.6],
+        [21.6, 19],
+        [0.9, 15],
+        [35, 12.6],
       ].map(([tx, ty]) => (
         <g key={`${tx}-${ty}`}>
-          <rect x={tx! * TILE - 6} y={ty! * TILE} width="12" height="10" fill="#7d4a2a" />
-          <rect x={tx! * TILE - 8} y={ty! * TILE - 10} width="16" height="10" fill="#2f6e3b" />
-          <rect x={tx! * TILE - 4} y={ty! * TILE - 16} width="8" height="8" fill="#3f8a4d" />
+          <ellipse cx={tx! * TILE} cy={ty! * TILE + 10} rx="8" ry="2" fill="rgb(0 0 0 / 25%)" />
+          <g transform={`translate(${tx! * TILE - 8} ${ty! * TILE - 16})`}>
+            <Sprite rows={PLANT} palette={PLANT_COLORS} />
+          </g>
         </g>
       ))}
-      {/* door */}
-      <rect x={TILE * 3} y={H - 4} width={TILE * 2} height="4" fill="#22212d" />
     </g>
   );
 }
@@ -367,8 +445,8 @@ function Room({ screenOn, benchOn, task, t }: { screenOn: (desk: Spot) => boolea
 function DeskFronts() {
   return (
     <g>
-      {Object.values(DESKS).map((left) => (
-        <rect key={left} x={left * TILE} y={7 * TILE - 2} width={4 * TILE} height="2" fill="#3e2a1b" />
+      {deskEntries.map(([id, d]) => (
+        <rect key={id} x={d.x * TILE} y={(d.y + 2) * TILE - 2} width={4 * TILE} height="2" fill="#565c6c" />
       ))}
     </g>
   );

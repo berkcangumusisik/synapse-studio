@@ -5,7 +5,9 @@ import { formatNumber } from '@shared/i18n';
 import { useI18n } from '../i18n';
 import type { Studio } from '../studio';
 import { StateBadge } from './StateBadge';
+import { TeamList } from './TeamList';
 import { Avatar, Icon } from './Icon';
+import { PENDING_STATES } from '@shared/tasks';
 
 export function reasonText(t: ReturnType<typeof useI18n>['t'], reason: string): string {
   const key = `reason.${reason}` as MessageKey;
@@ -15,10 +17,16 @@ export function reasonText(t: ReturnType<typeof useI18n>['t'], reason: string): 
 
 export function Inspector({ studio }: { studio: Studio }) {
   const { t } = useI18n();
-  const pending = studio.tasks.filter((task) => task.state === 'awaiting_approval' || task.state === 'needs_decision');
+  const pending = studio.tasks.filter((task) => PENDING_STATES.includes(task.state));
   const agents = studio.agents?.agents ?? [];
   return (
     <div className="panel">
+      <section className="panel__section" aria-labelledby="insp-team">
+        <h2 id="insp-team" className="panel__heading">
+          {t('team.title')}
+        </h2>
+        <TeamList studio={studio} />
+      </section>
       <section className="panel__section" aria-labelledby="insp-agents">
         <h2 id="insp-agents" className="panel__heading">
           {t('inspector.agents')}

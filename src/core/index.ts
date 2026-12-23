@@ -5,6 +5,7 @@ import type { AnyCoreMethods, CoreEventTopic, CoreRequestMessage, CoreResponseMe
 import { Store } from './db';
 import { AgentManager } from './agents/manager';
 import { TaskEngine } from './tasks';
+import { Chats } from './chat';
 import { createGit, currentBranch, detectDevCommand, detectTestCommand, repositoryRoot } from './git';
 import { DevServers, detectLocales } from './dev-servers';
 import { Prototypes } from './prototypes';
@@ -49,6 +50,8 @@ const engine = new TaskEngine(store, agents, git, emit, locale, {}, {
   },
 });
 engine.recoverAfterRestart();
+const chats = new Chats(store, agents, git, emit, () => engine.replyLanguage(), { review: (task) => engine.reviewChat(task), stopReview: (id) => engine.stopChatReview(id) });
+chats.recoverAfterRestart();
 const devServers = new DevServers(() => agents.env(), (status) => emit('servers', status));
 function repoOrThrow(id: string) {
   const repo = store.getRepository(id);
@@ -102,6 +105,17 @@ const handlers: Handlers = {
   'tasks.choosePlan': ({ taskId, agent }) => (engine.choosePlan(taskId, agent), null),
   'tasks.diff': ({ taskId }) => engine.diffs(taskId),
   'tasks.resume': async ({ taskId }) => (await ready, await engine.resume(taskId), null),
+  'chat.start': async (input) => (await ready, chats.start(input)),
+  'chat.send': async ({ taskId, text }) => (await ready, chats.send(taskId, text), null),
+  'chat.stop': ({ taskId }) => (chats.stop(taskId), null),
+  'chat.answer': ({ taskId, id, decision, feedback }) => (chats.answer(taskId, id, decision, feedback), null),
+  'chat.options': ({ taskId, ...patch }) => (chats.setOptions(taskId, patch), null),
+  // Returns at once; the review arrives as an event.
+  'chat.review': async ({ taskId }) => {
+    await ready;
+    void chats.review(taskId).catch(() => undefined);
+    return null;
+  },
   'index.status': () => store.listRepositories().map((r) => projectIndex.status(r.id)),
   'index.update': ({ repoId }) => {
     const repo = store.getRepository(repoId);

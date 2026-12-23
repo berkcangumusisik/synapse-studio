@@ -61,7 +61,7 @@ export function CenterArea({ tab: active, file, onDraftChange, onUseForTask, stu
         )}
       </div>
       <div role="tabpanel" id="editor-panel" aria-labelledby={active === 'file' ? undefined : `tab-${active}`} aria-label={active === 'file' ? file?.path : undefined} className="center__content">
-        {active === 'file' && file && <FileView repoId={file.repoId} path={file.path} />}
+        {active === 'file' && file && <FileView repoId={file.repoId} path={file.path} stamp={studio.events.length} />}
         {active === 'diff' &&
           (studio.selectedTask ? (
             <DiffView task={studio.selectedTask} />

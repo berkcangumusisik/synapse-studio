@@ -261,6 +261,7 @@ export class Store {
       workstreams: Task['workstreams'];
       interruptedPhase: Task['interruptedPhase'];
       altPlans: Task['altPlans'];
+      mode: TaskMode;
     }>,
   ): TaskRecord {
     const columns: Record<string, string> = {
@@ -273,6 +274,7 @@ export class Store {
       workstreams: 'workstreams',
       interruptedPhase: 'interrupted_phase',
       altPlans: 'alt_plans',
+      mode: 'mode',
     };
     const sets: string[] = ['updated_at = ?'];
     const values: (string | number | null)[] = [new Date().toISOString()];
@@ -280,7 +282,7 @@ export class Store {
       const column = columns[key];
       if (!column || value === undefined) continue;
       sets.push(`${column} = ?`);
-      values.push(['baseCommits', 'workstreams', 'altPlans'].includes(key) ? JSON.stringify(value) : (value as string | number | null));
+      values.push(['baseCommits', 'workstreams', 'altPlans', 'mode'].includes(key) ? JSON.stringify(value) : (value as string | number | null));
     }
     this.db.prepare(`UPDATE tasks SET ${sets.join(', ')} WHERE id = ?`).run(...values, id);
     return this.getTask(id)!;

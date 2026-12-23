@@ -2,6 +2,7 @@
 // and which specialist roles take part. Kept separate so the composer stays one simple box.
 
 export const INTENTS = [
+  'chat',
   'ask', 'explore', 'brainstorm', 'research', 'plan', 'architecture', 'impact', 'estimate',
   'build', 'integrate', 'migrate', 'refactor', 'debug', 'test', 'review', 'translate', 'document', 'health',
 ] as const;
@@ -9,6 +10,10 @@ export type Intent = (typeof INTENTS)[number];
 
 /** Intents that end with an answer: nothing is written, no approval step. */
 export const ANSWER_INTENTS: readonly Intent[] = ['ask', 'explore', 'brainstorm', 'research', 'architecture', 'impact', 'estimate', 'health'];
+
+/** Direct chat, like Claude Code: ask before each edit, accept edits, or read-only planning. */
+export const CHAT_PERMISSIONS = ['ask', 'accept', 'plan'] as const;
+export type ChatPermission = (typeof CHAT_PERMISSIONS)[number];
 
 export const STRATEGIES = ['cross', 'cross-swap', 'arena', 'debate', 'consensus'] as const;
 export type Strategy = (typeof STRATEGIES)[number];
@@ -62,16 +67,35 @@ export const ROLES: RoleProfile[] = [
   { id: 'docs', readOnly: false, focus: [], instructions: 'Act as a technical writer: short, accurate docs next to the code they describe.', expectedOutput: 'Updated documentation.', doneWhen: 'Docs match the behaviour.' },
 ];
 
+/** The team: one specialist per parallel Claude session. Ids match ROLES. */
+export const DEVELOPER_ROLES = ['frontend', 'backend', 'mobile', 'tests'] as const;
+export type DeveloperRole = (typeof DEVELOPER_ROLES)[number];
+export const MAX_DEVELOPERS: number = DEVELOPER_ROLES.length;
+export const isDeveloperRole = (value: unknown): value is DeveloperRole => (DEVELOPER_ROLES as readonly unknown[]).includes(value);
+
+const ROLE_HINTS: [DeveloperRole, RegExp][] = [
+  ['tests', /\b(tests?|specs?|e2e|qa)\b|__tests__|\.(test|spec)\./i],
+  ['mobile', /\b(ios|android|mobile?|mobil|swift|kotlin|flutter|expo)\b|react.native|\.(swift|kt|dart)\b/i],
+  ['backend', /\b(api|server|backend|db|database|migrations?|sql|core|services?|routes?)\b|\.(go|py|rb|java|rs|sql)\b/i],
+  ['frontend', /\b(ui|web|frontend|components?|pages?|views?|styles?|css|renderer|aray[uü]z)\b|\.(tsx|jsx|css|scss|vue|svelte|html)\b/i],
+];
+/** Best matching specialist for a piece of work, or null when the text says nothing about it. */
+export const guessRole = (text: string): DeveloperRole | null => ROLE_HINTS.find(([, re]) => re.test(text))?.[0] ?? null;
+
 export interface TaskMode {
   intent: Intent;
   strategy: Strategy;
   preset: Preset;
   roles: string[];
+  /** How many Claude developers may work in parallel when the plan splits cleanly. */
+  developers: number;
+  /** Used by direct chats only. */
+  permission: ChatPermission;
 }
 
-export const DEFAULT_MODE: TaskMode = { intent: 'build', strategy: 'cross', preset: 'balanced', roles: [] };
+export const DEFAULT_MODE: TaskMode = { intent: 'build', strategy: 'cross', preset: 'balanced', roles: [], developers: 4, permission: 'ask' };
 
-export const INTENT_PROMPTS: Record<Intent, string> = {
+export const INTENT_PROMPTS: Record<Exclude<Intent, 'chat'>, string> = {
   ask: 'Answer the question about the code. Be concise and cite files.',
   explore: 'Explore the code and explain how the relevant parts work, citing files.',
   brainstorm: 'Brainstorm options with trade-offs. Do not plan implementation details yet.',

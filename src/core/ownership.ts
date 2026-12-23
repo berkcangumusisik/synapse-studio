@@ -3,17 +3,16 @@ import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, statSync, watch, type FSWatcher } from 'node:fs';
 import { isAbsolute, join, relative } from 'node:path';
 import type { Repository, Workstream } from '@shared/tasks';
-
-export const MAX_WORKSTREAMS = 2;
+import { DEVELOPER_ROLES, guessRole, isDeveloperRole, MAX_DEVELOPERS, type DeveloperRole } from '@shared/modes';
 
 /** Files that must never be split between implementers. */
 const SINGLE_OWNER = /(^|\/)(package\.json|package-lock\.json|pnpm-lock\.yaml|yarn\.lock|bun\.lockb?|Cargo\.lock|Cargo\.toml|go\.mod|go\.sum|Podfile\.lock|Gemfile\.lock|poetry\.lock|uv\.lock)$/;
 
 /**
  * Reads the planner's `synapse-workstreams` block. Returns null (one implementer) unless the plan
- * splits cleanly into 2 workstreams with no overlapping path. Paths may be files or folders ending in "/".
+ * splits cleanly into 2 to `max` workstreams with no overlapping path. Paths may be files or folders ending in "/".
  */
-export function parseWorkstreams(plan: string, repos: Repository[]): Workstream[] | null {
+export function parseWorkstreams(plan: string, repos: Repository[], max = MAX_DEVELOPERS): Workstream[] | null {
   const match = /```synapse-workstreams\s*\n([\s\S]*?)```/.exec(plan);
   if (!match) return null;
   let raw: unknown;
@@ -23,8 +22,9 @@ export function parseWorkstreams(plan: string, repos: Repository[]): Workstream[
     return null;
   }
   const list = (raw as { workstreams?: unknown }).workstreams;
-  if (!Array.isArray(list) || list.length < 2 || list.length > MAX_WORKSTREAMS) return null;
+  if (!Array.isArray(list) || list.length < 2 || list.length > max) return null;
   const streams: Workstream[] = [];
+  const wanted: (DeveloperRole | null)[] = [];
   for (const item of list) {
     const name = typeof item?.name === 'string' ? item.name.trim().slice(0, 60) : '';
     const files = Array.isArray(item?.files) ? (item.files as unknown[]).filter((f): f is string => typeof f === 'string' && f.trim() !== '') : [];
@@ -36,11 +36,19 @@ export function parseWorkstreams(plan: string, repos: Repository[]): Workstream[
       paths.push(abs);
     }
     streams.push({ name, paths });
+    wanted.push(isDeveloperRole(item.role) ? item.role : guessRole([name, ...files].join(' ')));
   }
   for (let i = 0; i < streams.length; i++)
     for (let j = i + 1; j < streams.length; j++)
       for (const a of streams[i]!.paths) for (const b of streams[j]!.paths) if (overlaps(a, b)) return null;
-  return streams;
+  // Every part gets a different specialist: the planner's choice first, then whoever is still free.
+  const taken = new Set<DeveloperRole>();
+  const own = wanted.map((role) => (role && !taken.has(role) ? (taken.add(role), role) : null));
+  return streams.map((stream, i) => {
+    const role = own[i] ?? DEVELOPER_ROLES.find((r) => !taken.has(r))!;
+    taken.add(role);
+    return { ...stream, role };
+  });
 }
 
 /** Declared path → absolute path inside one of the repositories; folders keep a trailing slash. */

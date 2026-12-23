@@ -3,9 +3,10 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { AgentsSnapshot, CoreEventMessage, ResponseLanguage } from '@shared/types';
 import type { AgentStatus, ProviderLimits } from '@shared/agents';
-import type { Repository, Task, TaskEvent } from '@shared/tasks';
+import type { EditDecision, Repository, Task, TaskEvent } from '@shared/tasks';
 import type { IndexStatus, Memory } from '@shared/project';
-import type { TaskMode } from '@shared/modes';
+import type { ChatPermission, DeveloperRole, Preset, TaskMode } from '@shared/modes';
+import { streamKey } from './office';
 import type { DevServerStatus, PrototypeSet } from '@shared/preview';
 
 const MAX_TERMINAL = 200_000;
@@ -18,6 +19,8 @@ export interface Studio {
   selectedTask: Task | null;
   events: TaskEvent[];
   terminal: string;
+  /** Text Claude is writing right now in the selected chat. */
+  streaming: string;
   error: string | null;
   indexStatus: Record<string, IndexStatus>;
   /** Latest event of every task, for views that follow all work (the office). */
@@ -40,6 +43,12 @@ export interface Studio {
   act(action: 'startPlanning' | 'planOnly' | 'approve' | 'cancel' | 'acceptFindings' | 'resume', taskId: string): Promise<void>;
   choosePlan(taskId: string, agent: string): Promise<void>;
   revise(taskId: string, feedback: string): Promise<boolean>;
+  startChat(text: string, repoIds: string[], permission: ChatPermission, preset: Preset, role: DeveloperRole): Promise<boolean>;
+  sendChat(taskId: string, text: string): Promise<boolean>;
+  chatOptions(taskId: string, patch: { permission?: ChatPermission; preset?: Preset }): Promise<void>;
+  answerEdit(taskId: string, id: string, decision: EditDecision, feedback?: string): Promise<void>;
+  stopChat(taskId: string): Promise<void>;
+  reviewChat(taskId: string): Promise<void>;
 }
 
 export function useStudio(): Studio {
@@ -51,6 +60,7 @@ export function useStudio(): Studio {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [events, setEvents] = useState<Record<string, TaskEvent[]>>({});
   const [terminal, setTerminal] = useState<Record<string, string>>({});
+  const [streaming, setStreaming] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
   const [indexStatus, setIndexStatus] = useState<Record<string, IndexStatus>>({});
   const [latestEvents, setLatestEvents] = useState<Record<string, TaskEvent>>({});
@@ -95,14 +105,25 @@ export function useStudio(): Studio {
           break;
         case 'task': {
           const task = event.payload as Task;
+          if (task.state === 'chat') setStreaming((prev) => ({ ...prev, [task.id]: '' }));
           setTasks((prev) => [task, ...prev.filter((t) => t.id !== task.id)].sort((a, b) => b.createdAt.localeCompare(a.createdAt)));
           break;
         }
         case 'task_event': {
           const ev = event.payload as TaskEvent;
           if (!ev?.taskId) break;
-          if (ev.data.kind !== 'state' && ev.data.kind !== 'usage') setLatestEvents((prev) => ({ ...prev, [ev.taskId]: ev }));
+          if (ev.data.kind !== 'state' && ev.data.kind !== 'usage') {
+            const stream = 'stream' in ev.data ? ev.data.stream : undefined;
+            setLatestEvents((prev) => ({ ...prev, [ev.taskId]: ev, ...(stream ? { [streamKey(ev.taskId, stream)]: ev } : {}) }));
+          }
+          // The finished message replaces its live text.
+          if (ev.data.kind === 'agent_text') setStreaming((prev) => (prev[ev.taskId] ? { ...prev, [ev.taskId]: '' } : prev));
           setEvents((prev) => (prev[ev.taskId] ? { ...prev, [ev.taskId]: prev[ev.taskId]!.some((e) => e.id === ev.id) ? prev[ev.taskId]! : [...prev[ev.taskId]!, ev] } : prev));
+          break;
+        }
+        case 'chat_delta': {
+          const { taskId, chunk } = event.payload as { taskId: string; chunk: string };
+          setStreaming((prev) => ({ ...prev, [taskId]: (prev[taskId] ?? '') + chunk }));
           break;
         }
         case 'terminal': {
@@ -124,6 +145,17 @@ export function useStudio(): Studio {
     }
   }, []);
 
+  /** Shows a task that was just created and loads the events that arrived before it was selected. */
+  const show = useCallback(
+    (task: Task) => {
+      setTasks((prev) => [prev.find((t) => t.id === task.id) ?? task, ...prev.filter((t) => t.id !== task.id)]);
+      setSelectedId(task.id);
+      setEvents((prev) => ({ ...prev, [task.id]: prev[task.id] ?? [] }));
+      void api.request('tasks.events', { taskId: task.id }).then((list) => setEvents((prev) => ({ ...prev, [task.id]: mergeEvents(prev[task.id] ?? [], list) })));
+    },
+    [api],
+  );
+
   const selectTask = useCallback(
     (id: string | null) => {
       setSelectedId(id);
@@ -140,6 +172,7 @@ export function useStudio(): Studio {
     selectedTask: tasks.find((t) => t.id === selectedId) ?? null,
     events: selectedId ? (events[selectedId] ?? []) : [],
     terminal: selectedId ? (terminal[selectedId] ?? '') : '',
+    streaming: selectedId ? (streaming[selectedId] ?? '') : '',
     error,
     indexStatus,
     latestEvents,
@@ -181,11 +214,28 @@ export function useStudio(): Studio {
     async createTask(prompt, repoIds, responseLanguage, mode) {
       const task = await guard(() => api.request('tasks.create', { prompt, repoIds, responseLanguage, mode }));
       if (!task) return false;
-      setTasks((prev) => [task, ...prev.filter((t) => t.id !== task.id)]);
-      setSelectedId(task.id);
-      setEvents((prev) => ({ ...prev, [task.id]: prev[task.id] ?? [] }));
-      void api.request('tasks.events', { taskId: task.id }).then((list) => setEvents((prev) => ({ ...prev, [task.id]: mergeEvents(prev[task.id] ?? [], list) })));
+      show(task);
       return true;
+    },
+    async startChat(text, repoIds, permission, preset, role) {
+      const task = await guard(() => api.request('chat.start', { text, repoIds, permission, preset, role }));
+      if (task) show(task);
+      return Boolean(task);
+    },
+    async sendChat(taskId, text) {
+      return (await guard(() => api.request('chat.send', { taskId, text }))) !== undefined;
+    },
+    async chatOptions(taskId, patch) {
+      await guard(() => api.request('chat.options', { taskId, ...patch }));
+    },
+    async answerEdit(taskId, id, decision, feedback) {
+      await guard(() => api.request('chat.answer', { taskId, id, decision, feedback }));
+    },
+    async stopChat(taskId) {
+      await guard(() => api.request('chat.stop', { taskId }));
+    },
+    async reviewChat(taskId) {
+      await guard(() => api.request('chat.review', { taskId }));
     },
     async act(action, taskId) {
       await guard(() => api.request(`tasks.${action}`, { taskId }));

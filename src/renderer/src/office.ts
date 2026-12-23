@@ -1,113 +1,109 @@
-// Desk activity for the virtual office, derived only from real task states and events.
+// Who is doing what in the team, derived only from real task states and events; nothing is simulated.
 import type { Task, TaskEvent } from '@shared/tasks';
+import { DEVELOPER_ROLES, guessRole, isDeveloperRole, type DeveloperRole } from '@shared/modes';
 
 export type Activity = 'idle' | 'reading' | 'writing' | 'denied' | 'thinking' | 'reviewing' | 'testing' | 'waiting';
-export type Desk = { id: 'claude' | 'codex' | 'synapse'; activity: Activity; task?: Task; detail?: string };
 
-/** What each agent is doing, derived only from real task states and events; nothing is simulated. */
-export function deriveDesks(tasks: Task[], latest: Record<string, TaskEvent>): Desk[] {
-  const desks: Record<Desk['id'], Desk> = { claude: { id: 'claude', activity: 'idle' }, codex: { id: 'codex', activity: 'idle' }, synapse: { id: 'synapse', activity: 'idle' } };
-  const recent = [...tasks].sort((a, b) => a.updatedAt.localeCompare(b.updatedAt));
-  for (const task of recent) {
-    const ev = latest[task.id]?.data;
-    const swap = task.mode?.strategy === 'cross-swap';
-    const builder = swap ? 'codex' : 'claude';
-    const reviewer = swap ? 'claude' : 'codex';
-    switch (task.state) {
-      case 'planning':
-        desks.claude = { id: 'claude', activity: 'thinking', task };
-        break;
-      case 'implementing':
-      case 'fixing': {
-        let activity: Activity = 'thinking';
-        let detail: string | undefined;
-        if (ev?.kind === 'tool') {
-          activity = ev.decision === 'deny' ? 'denied' : /^(Write|Edit|MultiEdit|NotebookEdit|apply_patch)/.test(ev.name) ? 'writing' : 'reading';
-          detail = ev.summary.split('/').slice(-2).join('/');
-        }
-        desks[builder] = { id: builder, activity, task, detail };
-        break;
-      }
-      case 'reviewing':
-        desks[reviewer] = { id: reviewer, activity: 'reviewing', task };
-        break;
-      case 'preflight':
-      case 'testing':
-        desks.synapse = { id: 'synapse', activity: 'testing', task };
-        break;
-      case 'awaiting_approval':
-      case 'needs_decision':
-      case 'blocked':
-        desks.synapse = { id: 'synapse', activity: 'waiting', task };
-        break;
-      default:
-    }
-  }
-  return [desks.claude, desks.codex, desks.synapse];
-}
+/** Every running Claude session is one specialist of the team. */
+export const DEVELOPERS = DEVELOPER_ROLES;
+export type DeveloperId = DeveloperRole;
+export type PersonId = DeveloperId | 'codex' | 'synapse';
+export const isDeveloper = (id: string): id is DeveloperId => isDeveloperRole(id);
 
+export type Spot = `desk:${DeveloperId | 'codex'}` | `visit:${DeveloperId | 'codex' | 'you'}` | 'meetingLeft' | 'meetingRight' | 'bench' | `lounge:${PersonId}`;
 
-export type Spot = 'user' | 'claudeDesk' | 'codexDesk' | 'meetingLeft' | 'meetingRight' | 'bench' | 'lounge1' | 'lounge2' | 'lounge3' | 'visitClaude' | 'visitCodex' | 'visitUser';
-
-export interface Person extends Desk {
+export interface Person {
+  id: PersonId;
+  activity: Activity;
   spot: Spot;
   /** A short sign above the head: what the person is doing there. */
   sign: 'none' | 'question' | 'done' | 'stop' | 'note';
+  task?: Task;
+  /** The part of the task this developer owns, when several work in parallel. */
+  stream?: string;
+  detail?: string;
+}
+
+/** Key of the latest event of one developer inside a task. */
+export const streamKey = (taskId: string, stream: string) => `${taskId}#${stream}`;
+
+function fromEvent(event: TaskEvent | undefined): Pick<Person, 'activity' | 'detail'> {
+  const data = event?.data;
+  const short = (path: string) => path.split('/').slice(-2).join('/');
+  if (data?.kind === 'edit') return { activity: 'writing', detail: short(data.path) };
+  if (data?.kind !== 'tool') return { activity: 'thinking' };
+  return { activity: data.decision === 'deny' ? 'denied' : /^(Write|Edit|MultiEdit|NotebookEdit|apply_patch)/.test(data.name) ? 'writing' : 'reading', detail: short(data.summary) };
 }
 
 /**
- * Where everyone stands on the office floor, from the same real states as the desks:
- * builders sit at their desks, reviewers hand findings over at the builder's desk, competing planners meet
- * at the table, Synapse walks to your desk when it needs you, and idle agents wait in the lounge.
+ * Builders sit at their desks, a reviewer hands findings over at the builder's desk, competing planners meet
+ * at the table, whoever needs you walks to your desk, and idle people wait in the lounge.
  */
 export function deriveScene(tasks: Task[], latest: Record<string, TaskEvent>, now = Date.now()): Person[] {
-  const desks = deriveDesks(tasks, latest);
-  const people: Record<Desk['id'], Person> = {
-    claude: { ...desks[0]!, spot: 'lounge1', sign: 'none' },
-    codex: { ...desks[1]!, spot: 'lounge2', sign: 'none' },
-    synapse: { ...desks[2]!, spot: 'lounge3', sign: 'none' },
+  const people = Object.fromEntries([...DEVELOPERS, 'codex', 'synapse'].map((id) => [id, { id, activity: 'idle', spot: `lounge:${id}`, sign: 'none' }])) as Record<PersonId, Person>;
+  const free: DeveloperId[] = [...DEVELOPERS];
+  const put = (id: PersonId, patch: Partial<Person>) => {
+    people[id] = { ...people[id], sign: 'none', stream: undefined, detail: undefined, ...patch };
   };
-  const recent = [...tasks].sort((a, b) => a.updatedAt.localeCompare(b.updatedAt));
-  for (const task of recent) {
+  // Oldest first, so a developer keeps the same desk while newer work starts and ends.
+  for (const task of [...tasks].sort((a, b) => a.createdAt.localeCompare(b.createdAt))) {
     const swap = task.mode?.strategy === 'cross-swap';
-    const builder = swap ? 'codex' : 'claude';
-    const reviewer = swap ? 'claude' : 'codex';
-    const builderDesk = builder === 'claude' ? 'claudeDesk' : 'codexDesk';
-    const reviewerDesk = reviewer === 'claude' ? 'claudeDesk' : 'codexDesk';
-    const visitBuilder = builder === 'claude' ? 'visitClaude' : 'visitCodex';
+    // The specialist the work was given to; without one, whoever fits the request; then anyone free.
+    const lead = task.mode?.roles.find(isDeveloperRole) ?? guessRole(`${task.title} ${task.prompt}`);
+    const developer = (patch: Partial<Person>, role = lead) => {
+      const id = role && free.includes(role) ? role : free[0];
+      if (!id) return undefined;
+      free.splice(free.indexOf(id), 1);
+      put(id, { spot: `desk:${id}`, task, ...patch });
+      return id;
+    };
     switch (task.state) {
       case 'planning':
         if (['arena', 'debate', 'consensus'].includes(task.mode?.strategy ?? '')) {
-          people.claude = { ...people.claude, spot: 'meetingLeft', activity: 'thinking', task };
-          people.codex = { ...people.codex, spot: 'meetingRight', activity: 'thinking', task };
-        } else people.claude = { ...people.claude, spot: 'claudeDesk', task };
+          developer({ spot: 'meetingLeft', activity: 'thinking' });
+          put('codex', { spot: 'meetingRight', activity: 'thinking', task });
+        } else developer({ activity: 'thinking' });
         break;
       case 'implementing':
-        people[builder] = { ...people[builder], spot: builderDesk };
+        if (swap) put('codex', { spot: 'desk:codex', task, ...fromEvent(latest[task.id]) });
+        else if (task.workstreams.length > 1) for (const s of task.workstreams) developer({ stream: s.name, ...fromEvent(latest[streamKey(task.id, s.name)]) }, s.role ?? null);
+        else developer(fromEvent(latest[task.id]));
         break;
       case 'fixing':
-        people[builder] = { ...people[builder], spot: builderDesk };
         // The reviewer walks over with the findings.
-        people[reviewer] = { ...people[reviewer], spot: visitBuilder, activity: 'reviewing', sign: 'note', task };
+        if (swap) {
+          put('codex', { spot: 'desk:codex', task, ...fromEvent(latest[task.id]) });
+          developer({ spot: 'visit:codex', activity: 'reviewing', sign: 'note' });
+        } else {
+          const id = developer(fromEvent(latest[task.id]));
+          if (id) put('codex', { spot: `visit:${id}`, activity: 'reviewing', sign: 'note', task });
+        }
         break;
       case 'reviewing':
-        people[reviewer] = { ...people[reviewer], spot: reviewerDesk };
+        if (swap) developer({ activity: 'reviewing' });
+        else put('codex', { spot: 'desk:codex', activity: 'reviewing', task });
+        break;
+      case 'chatting':
+        developer(fromEvent(latest[task.id]));
+        break;
+      case 'chat_waiting':
+        developer({ spot: 'visit:you', activity: 'waiting', sign: 'question' });
         break;
       case 'preflight':
       case 'testing':
-        people.synapse = { ...people.synapse, spot: 'bench' };
+        put('synapse', { spot: 'bench', activity: 'testing', task });
         break;
       case 'awaiting_approval':
       case 'needs_decision':
       case 'blocked':
-        people.synapse = { ...people.synapse, spot: 'visitUser', sign: 'question' };
+        put('synapse', { spot: 'visit:you', activity: 'waiting', sign: 'question', task });
         break;
       case 'ready':
-        if (now - Date.parse(task.updatedAt) < 3 * 60 * 1000) people.synapse = { ...people.synapse, spot: 'visitUser', sign: 'done', task };
+        if (now - Date.parse(task.updatedAt) < 3 * 60 * 1000 && people.synapse.activity === 'idle') put('synapse', { spot: 'visit:you', sign: 'done', task });
         break;
       default:
     }
   }
   for (const p of Object.values(people)) if (p.activity === 'denied') p.sign = 'stop';
-  return [people.claude, people.codex, people.synapse];
+  return [...DEVELOPERS.map((id) => people[id]), people.codex, people.synapse];
 }

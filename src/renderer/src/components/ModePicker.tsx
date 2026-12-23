@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Icon } from './Icon';
 import type { MessageKey } from '@shared/i18n';
 import { foldForSearch } from '@shared/i18n';
-import { INTENTS, PRESETS, ROLES, STRATEGIES, type Intent, type TaskMode } from '@shared/modes';
+import { CHAT_PERMISSIONS, INTENTS, MAX_DEVELOPERS, PRESETS, ROLES, STRATEGIES, type ChatPermission, type Intent, type Preset, type TaskMode } from '@shared/modes';
 import { useI18n } from '../i18n';
 
 /** Slash-command list of intents, shown while the draft starts with "/". */
@@ -62,7 +62,7 @@ export function ModeOptions({ mode, onChange }: { mode: TaskMode; onChange: (mod
           <label>
             <span>{t('mode.intent')}</span>
             <select value={mode.intent} onChange={(e) => onChange({ ...mode, intent: e.target.value as Intent })}>
-              {INTENTS.map((i) => (
+              {INTENTS.filter((i) => i !== 'chat').map((i) => (
                 <option key={i} value={i}>
                   {t(`intent.${i}` as MessageKey)}
                 </option>
@@ -89,6 +89,16 @@ export function ModeOptions({ mode, onChange }: { mode: TaskMode; onChange: (mod
               ))}
             </select>
           </label>
+          <label>
+            <span>{t('mode.developers')}</span>
+            <select value={mode.developers} onChange={(e) => onChange({ ...mode, developers: Number(e.target.value) })}>
+              {Array.from({ length: MAX_DEVELOPERS }, (_, i) => i + 1).map((n) => (
+                <option key={n} value={n}>
+                  {t('mode.developersOption', { count: n })}
+                </option>
+              ))}
+            </select>
+          </label>
           <fieldset className="mode__roles">
             <legend>{t('mode.roles')}</legend>
             {ROLES.map((r) => (
@@ -103,3 +113,35 @@ export function ModeOptions({ mode, onChange }: { mode: TaskMode; onChange: (mod
     </div>
   );
 }
+
+/** Direct chat settings: how edits are handled (Shift+Tab cycles, as in Claude Code) and the model preset. */
+export function ChatOptions({ permission, preset, onPermission, onPreset }: { permission: ChatPermission; preset: Preset; onPermission: (p: ChatPermission) => void; onPreset: (p: Preset) => void }) {
+  const { t } = useI18n();
+  return (
+    <>
+      <label className={`composer__field permission permission--${permission}`} title={t(`permission.hint.${permission}`)}>
+        <span className="sr-only">{t('permission.label')}</span>
+        <Icon name={permission === 'plan' ? 'book' : permission === 'accept' ? 'check' : 'edit'} size={13} />
+        <select value={permission} onChange={(e) => onPermission(e.target.value as ChatPermission)}>
+          {CHAT_PERMISSIONS.map((p) => (
+            <option key={p} value={p}>
+              {t(`permission.${p}`)}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label className="composer__field" title={t(`chat.preset.${preset}`)}>
+        <span className="sr-only">{t('mode.preset')}</span>
+        <select value={preset} onChange={(e) => onPreset(e.target.value as Preset)}>
+          {PRESETS.map((p) => (
+            <option key={p} value={p}>
+              {t(`chat.preset.${p}`)}
+            </option>
+          ))}
+        </select>
+      </label>
+    </>
+  );
+}
+
+export const nextPermission = (p: ChatPermission): ChatPermission => CHAT_PERMISSIONS[(CHAT_PERMISSIONS.indexOf(p) + 1) % CHAT_PERMISSIONS.length]!;

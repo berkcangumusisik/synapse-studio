@@ -12,6 +12,8 @@ type Json = Record<string, unknown>;
 
 export type ToolDecision = { decision: 'allow' | 'deny'; reason?: string };
 export type ToolPolicy = (tool: string, input: Json) => ToolDecision;
+/** Asks the user about a tool call the policy already allows. Resolves when they decide or the turn stops. */
+export type AskUser = (tool: string, input: Json) => Promise<ToolDecision>;
 
 /**
  * Setting sources loaded by agent sessions. Empty: neither the user's nor the repository's
@@ -34,6 +36,15 @@ export interface ClaudeSessionOptions {
   forkSession?: boolean;
   /** Called after a write tool finished (PostToolUse). */
   onWritten?: (tool: string, input: Json) => void;
+  /**
+   * Direct chat only. When it returns a prompt for a call the policy allows, the PreToolUse hook answers
+   * "ask" and the CLI's own permission request waits for the user; hooks themselves time out, that does not.
+   */
+  askUser?: (tool: string, input: Json) => AskUser | null;
+  /** Extra system instructions, so they never become part of the conversation. */
+  systemPrompt?: string;
+  /** Emit 'delta' events with text as it is written. */
+  streamText?: boolean;
 }
 
 export interface ClaudeResult {
@@ -45,7 +56,7 @@ export interface ClaudeResult {
 }
 
 /**
- * Events: 'init' {model, apiKeySource, sessionId}, 'text' (string), 'tool' {name, summary, decision},
+ * Events: 'init' {model, apiKeySource, sessionId}, 'text' (string), 'delta' (string), 'tool' ({name, summary, decision}, input),
  * 'plan' (string, from ExitPlanMode), 'rate_limit' (ProviderLimits), 'result' (ClaudeResult),
  * 'stopped' {reason}, 'exit' (code).
  */
@@ -74,6 +85,8 @@ export class ClaudeSession extends EventEmitter {
     if (options.resumeSessionId && options.forkSession) args.push('--fork-session');
     if (options.model) args.push('--model', options.model);
     if (options.effort) args.push('--effort', options.effort);
+    if (options.systemPrompt) args.push('--append-system-prompt', options.systemPrompt);
+    if (options.streamText) args.push('--include-partial-messages');
     for (const dir of options.addDirs ?? []) args.push('--add-dir', dir);
 
     this.child = spawn(options.executable, args, { cwd: options.cwd, env: options.env, stdio: ['pipe', 'pipe', 'pipe'] });
@@ -142,6 +155,13 @@ export class ClaudeSession extends EventEmitter {
         else if (limits.blockedReason) this.stop(limits.blockedReason);
         return;
       }
+      case 'stream_event': {
+        const event = (m.event ?? {}) as Json;
+        const delta = (event.delta ?? {}) as Json;
+        // Subagents stream too; only the main conversation is shown live.
+        if (!m.parent_tool_use_id && event.type === 'content_block_delta' && delta.type === 'text_delta') this.emit('delta', String(delta.text ?? ''));
+        return;
+      }
       case 'assistant': {
         const content = ((m.message as Json | undefined)?.content as Json[] | undefined) ?? [];
         for (const block of content) {
@@ -180,7 +200,11 @@ export class ClaudeSession extends EventEmitter {
       const tool = String(input.tool_name ?? '');
       const toolInput = (input.tool_input ?? {}) as Json;
       const { decision, reason } = this.options.policy(tool, toolInput);
-      this.emit('tool', { name: tool, summary: summarizeTool(tool, toolInput), decision });
+      if (decision === 'allow' && this.options.askUser?.(tool, toolInput)) {
+        respond({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask', permissionDecisionReason: 'The user decides in Synapse Studio.' } });
+        return;
+      }
+      this.emit('tool', { name: tool, summary: summarizeTool(tool, toolInput), decision }, toolInput);
       respond({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: decision, permissionDecisionReason: reason } });
     } else if (request.subtype === 'can_use_tool') {
       const tool = String(request.tool_name ?? '');
@@ -191,8 +215,12 @@ export class ClaudeSession extends EventEmitter {
         respond({ behavior: 'deny', message: 'Plan received. Stop here and wait: the user reviews and approves the plan in Synapse Studio.' });
         return;
       }
-      const { decision, reason } = this.options.policy(tool, toolInput);
-      respond(decision === 'allow' ? { behavior: 'allow', updatedInput: toolInput } : { behavior: 'deny', message: reason ?? 'Not permitted by Synapse Studio.' });
+      const answer = ({ decision, reason }: ToolDecision) =>
+        respond(decision === 'allow' ? { behavior: 'allow', updatedInput: toolInput } : { behavior: 'deny', message: reason ?? 'Not permitted by Synapse Studio.' });
+      const verdict = this.options.policy(tool, toolInput);
+      const ask = verdict.decision === 'allow' ? this.options.askUser?.(tool, toolInput) : null;
+      if (ask) void ask(tool, toolInput).then(answer);
+      else answer(verdict);
     } else if (request.subtype !== undefined) {
       this.write({ type: 'control_response', response: { subtype: 'error', request_id: requestId, error: 'Not supported by Synapse Studio' } });
     }

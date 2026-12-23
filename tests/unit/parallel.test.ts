@@ -52,9 +52,20 @@ describe('parseWorkstreams', () => {
   const repo: Repository = { id: 'r', path: '/repo', name: 'app', baseBranch: 'main', testCommand: null, devCommand: null, addedAt: '' };
   it('accepts two disjoint workstreams and resolves paths', () => {
     expect(parseWorkstreams(workstreamPlan([{ name: 'UI', files: ['src/ui/'] }, { name: 'API', files: ['src/api.ts', 'package.json'] }]), [repo])).toEqual([
-      { name: 'UI', paths: ['/repo/src/ui/'] },
-      { name: 'API', paths: ['/repo/src/api.ts', '/repo/package.json'] },
+      { name: 'UI', role: 'frontend', paths: ['/repo/src/ui/'] },
+      { name: 'API', role: 'backend', paths: ['/repo/src/api.ts', '/repo/package.json'] },
     ]);
+  });
+  it('gives every part a different specialist', () => {
+    const plan = '```synapse-workstreams\n{"workstreams":[{"name":"A","role":"mobile","files":["a/"]},{"name":"B","role":"mobile","files":["b/"]},{"name":"C","role":"boss","files":["src/x.spec.ts"]}]}\n```';
+    expect(parseWorkstreams(plan, [repo])!.map((s) => s.role)).toEqual(['mobile', 'frontend', 'tests']);
+  });
+  it('accepts up to the allowed number of developers', () => {
+    const plan = (n: number) => workstreamPlan(Array.from({ length: n }, (_, i) => ({ name: `D${i}`, files: [`d${i}/`] })));
+    expect(parseWorkstreams(plan(4), [repo])).toHaveLength(4);
+    expect(parseWorkstreams(plan(5), [repo])).toBeNull();
+    expect(parseWorkstreams(plan(3), [repo], 2)).toBeNull();
+    expect(parseWorkstreams(plan(2), [repo], 1)).toBeNull();
   });
   it('falls back to one implementer on overlap, escapes or a single workstream', () => {
     expect(parseWorkstreams(workstreamPlan([{ name: 'A', files: ['src/'] }, { name: 'B', files: ['src/b.ts'] }]), [repo])).toBeNull();
@@ -98,6 +109,24 @@ describe('parallel implementers', () => {
     const firstUi = Math.min(...writes.filter((c) => c.stream === 'UI').map((c) => c.at as number));
     const firstApi = Math.min(...writes.filter((c) => c.stream === 'API').map((c) => c.at as number));
     expect(Math.abs(firstUi - firstApi)).toBeLessThan(250);
+  });
+});
+
+describe('a team of four', () => {
+  it('gives every developer their own session and files on one branch', async () => {
+    const names = ['UI', 'API', 'Docs', 'Tests'];
+    const engine = await setup({
+      claude: { plan: workstreamPlan(names.map((n) => ({ name: n, files: [`${n}/`] }))), delayMs: 100, streamWrites: Object.fromEntries(names.map((n) => [n, [{ path: `${n}/x.txt`, content: n }]])) },
+    });
+    const repo = createRepo();
+    const task = engine.create({ prompt: 'Dört parçalı iş', repoIds: [store.addRepository({ path: repo, name: 'app', baseBranch: 'main', testCommand: null }).id], responseLanguage: 'follow' });
+    engine.startPlanning(task.id);
+    await waitFor(task.id, ['awaiting_approval']);
+    await engine.approve(task.id);
+    expect(await waitFor(task.id, ['ready', 'failed', 'blocked'])).toBe('ready');
+    for (const n of names) expect(readFileSync(join(repo, `${n}/x.txt`), 'utf8')).toBe(n);
+    expect(fakes.calls().filter((c) => c.agent === 'claude' && c.kind === 'spawn' && c.mode === 'default')).toHaveLength(4);
+    expect(new Set(store.listEvents(task.id).flatMap((e) => (e.data.kind === 'agent_text' && e.data.stream ? [e.data.stream] : [])))).toEqual(new Set(names));
   });
 });
 

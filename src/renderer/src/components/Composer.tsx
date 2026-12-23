@@ -1,12 +1,13 @@
 import { useEffect, useState, type Ref } from 'react';
 import type { Preferences, ResponseLanguage } from '@shared/types';
 import { LOCALE_NAMES } from '@shared/i18n';
-import { ACTIVE_STATES } from '@shared/tasks';
+import { ACTIVE_STATES, CHAT_STATES } from '@shared/tasks';
 import { useI18n } from '../i18n';
 import type { Studio } from '../studio';
-import { DEFAULT_MODE, type TaskMode } from '@shared/modes';
-import { ModeOptions, SlashMenu } from './ModePicker';
+import { DEFAULT_MODE, DEVELOPER_ROLES, isDeveloperRole, type ChatPermission, type DeveloperRole, type TaskMode } from '@shared/modes';
+import { ChatOptions, ModeOptions, nextPermission, SlashMenu } from './ModePicker';
 import { Icon } from './Icon';
+import { RoleMark } from './TeamList';
 
 interface Props {
   ref?: Ref<HTMLTextAreaElement>;
@@ -17,14 +18,43 @@ interface Props {
   studio: Studio;
 }
 
+type Kind = 'chat' | 'task';
+const KIND_KEY = 'synapse.composer';
+const ROLE_KEY = 'synapse.chatRole';
+
 export function Composer({ ref, draft, onDraftChange, prefs, onPrefsChange, studio }: Props) {
   const { t } = useI18n();
   const task = studio.selectedTask;
-  const kind: 'create' | 'revise' | 'busy' =
-    !task || ['planned', 'ready', 'failed', 'cancelled'].includes(task.state) ? 'create' : task.state === 'awaiting_approval' ? 'revise' : 'busy';
+  const chat = task?.mode.intent === 'chat' ? task : null;
+  const [kind, setKind] = useState<Kind>(() => (localStorage.getItem(KIND_KEY) === 'task' ? 'task' : 'chat'));
   const [repoIds, setRepoIds] = useState<string[]>([]);
   const [mode, setMode] = useState<TaskMode>(DEFAULT_MODE);
-  const slash = mode && /^\/\S*$/.test(draft) ? draft : null;
+  const [role, setRole] = useState<DeveloperRole>(() => {
+    const saved = localStorage.getItem(ROLE_KEY);
+    return isDeveloperRole(saved) ? saved : 'frontend';
+  });
+  const pickKind = (next: Kind) => {
+    setKind(next);
+    localStorage.setItem(KIND_KEY, next);
+  };
+
+  const step: 'chat' | 'reply' | 'answering' | 'create' | 'revise' | 'busy' = chat
+    ? chat.state === 'chat'
+      ? 'reply'
+      : 'answering'
+    : !task || ['planned', 'ready', 'failed', 'cancelled'].includes(task.state)
+      ? kind === 'chat'
+        ? 'chat'
+        : 'create'
+      : task.state === 'awaiting_approval'
+        ? 'revise'
+        : 'busy';
+  const starting = step === 'chat' || step === 'create';
+  const chatting = step === 'chat' || step === 'reply' || step === 'answering';
+  const permission = chat?.mode.permission ?? mode.permission;
+  const setPermission = (next: ChatPermission) => (chat ? void studio.chatOptions(chat.id, { permission: next }) : setMode((m) => ({ ...m, permission: next })));
+  const slash = starting && /^\/\S*$/.test(draft) ? draft : null;
+
   useEffect(() => {
     // Default to the first repository; drop repositories that were disconnected.
     setRepoIds((prev) => {
@@ -41,13 +71,34 @@ export function Composer({ ref, draft, onDraftChange, prefs, onPrefsChange, stud
     el.style.height = `${Math.min(el.scrollHeight, 240)}px`;
   }, [draft]);
 
-  const canSubmit = draft.trim().length > 0 && !slash && (kind === 'revise' || (kind === 'create' && repoIds.length > 0));
+  const running = chat !== null && CHAT_STATES.concat('reviewing').includes(chat.state) && chat.state !== 'chat';
+  const { stopChat } = studio;
+  const runningId = running ? chat.id : null;
+  useEffect(() => {
+    if (!runningId) return;
+    // Esc stops the answer, unless it is closing a dialog or menu.
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !e.defaultPrevented && !document.querySelector('dialog[open], .mode__panel, .dp__panel')) void stopChat(runningId);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [runningId, stopChat]);
 
+  const canSubmit = draft.trim().length > 0 && slash === null && (step === 'reply' || step === 'revise' || (starting && repoIds.length > 0));
   const submit = async () => {
     if (!canSubmit) return;
-    const ok = kind === 'create' ? await studio.createTask(draft, repoIds, prefs.responseLanguage, mode) : await studio.revise(task!.id, draft);
+    const text = draft;
+    const ok =
+      step === 'chat'
+        ? await studio.startChat(text, repoIds, mode.permission, mode.preset, role)
+        : step === 'reply'
+          ? await studio.sendChat(chat!.id, text)
+          : step === 'create'
+            ? await studio.createTask(text, repoIds, prefs.responseLanguage, mode)
+            : await studio.revise(task!.id, text);
     if (ok) onDraftChange('');
   };
+  const action = step === 'revise' ? t('composer.revise') : step === 'create' || step === 'busy' ? t('composer.create') : t('composer.send');
 
   return (
     <form
@@ -58,29 +109,60 @@ export function Composer({ ref, draft, onDraftChange, prefs, onPrefsChange, stud
         void submit();
       }}
     >
-      {kind === 'create' && slash !== null && (
+      {slash !== null && (
         <SlashMenu
           query={slash}
           onPick={(intent) => {
-            setMode((m) => ({ ...m, intent }));
+            pickKind(intent === 'chat' ? 'chat' : 'task');
+            if (intent !== 'chat') setMode((m) => ({ ...m, intent }));
             onDraftChange('');
           }}
         />
       )}
-      {kind === 'create' && studio.repos.length > 1 && (
-        <fieldset className="composer__repos">
-          <legend className="sr-only">{t('composer.repos')}</legend>
-          {studio.repos.map((repo) => (
-            <label key={repo.id} className="chip">
-              <input
-                type="checkbox"
-                checked={repoIds.includes(repo.id)}
-                onChange={(e) => setRepoIds((prev) => (e.target.checked ? [...prev, repo.id] : prev.filter((id) => id !== repo.id)))}
-              />
-              {repo.name}
+      {starting && (
+        <div className="composer__top">
+          <div className="kind" role="radiogroup" aria-label={t('composer.kind')}>
+            {(['chat', 'task'] as const).map((k) => (
+              <button key={k} type="button" role="radio" aria-checked={kind === k} className="kind__option" title={t(`composer.kindHint.${k}`)} onClick={() => pickKind(k)}>
+                {t(`composer.kind.${k}`)}
+              </button>
+            ))}
+          </div>
+          {step === 'chat' && (
+            <label className="composer__field composer__role" title={t('composer.role')}>
+              <span className="sr-only">{t('composer.role')}</span>
+              <RoleMark id={role} size={18} />
+              <select
+                value={role}
+                onChange={(e) => {
+                  setRole(e.target.value as DeveloperRole);
+                  localStorage.setItem(ROLE_KEY, e.target.value);
+                }}
+              >
+                {DEVELOPER_ROLES.map((r) => (
+                  <option key={r} value={r}>
+                    {t(`team.${r}`)}
+                  </option>
+                ))}
+              </select>
             </label>
-          ))}
-        </fieldset>
+          )}
+          {studio.repos.length > 1 && (
+            <fieldset className="composer__repos">
+              <legend className="sr-only">{t('composer.repos')}</legend>
+              {studio.repos.map((repo) => (
+                <label key={repo.id} className="chip">
+                  <input
+                    type="checkbox"
+                    checked={repoIds.includes(repo.id)}
+                    onChange={(e) => setRepoIds((prev) => (e.target.checked ? [...prev, repo.id] : prev.filter((id) => id !== repo.id)))}
+                  />
+                  {repo.name}
+                </label>
+              ))}
+            </fieldset>
+          )}
+        </div>
       )}
       <label htmlFor="composer-input" className="sr-only">
         {t('composer.label')}
@@ -91,25 +173,35 @@ export function Composer({ ref, draft, onDraftChange, prefs, onPrefsChange, stud
         className="composer__input"
         rows={2}
         value={draft}
-        placeholder={kind === 'revise' ? t('composer.revisePlaceholder') : t('composer.placeholder')}
+        placeholder={step === 'revise' ? t('composer.revisePlaceholder') : chatting ? chat ? t('composer.replyPlaceholder') : t('composer.chatPlaceholder', { role: t(`team.${role}`) }) : t('composer.placeholder')}
         onChange={(event) => onDraftChange(event.target.value)}
         onKeyDown={(event) => {
-          if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
+          if (event.key === 'Tab' && event.shiftKey && chatting) {
+            event.preventDefault();
+            setPermission(nextPermission(permission));
+          }
+          // Enter sends, Shift+Enter adds a line. Enter that confirms an input-method choice does neither.
+          if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
             event.preventDefault();
             void submit();
           }
         }}
       />
       <div className="composer__bar">
-        {kind === 'create' && <ModeOptions mode={mode} onChange={setMode} />}
-        <label className="composer__field" title={t('response.label')}>
+        {step === 'create' && <ModeOptions mode={mode} onChange={setMode} />}
+        {chatting && (
+          <ChatOptions
+            permission={permission}
+            preset={chat?.mode.preset ?? mode.preset}
+            onPermission={setPermission}
+            onPreset={(preset) => (chat ? void studio.chatOptions(chat.id, { preset }) : setMode((m) => ({ ...m, preset })))}
+          />
+        )}
+        <label className="composer__field composer__language" title={`${t('response.label')}. ${t('response.hint')}`}>
           <span className="sr-only">{t('response.label')}</span>
-          <Icon name="globe" size={13} />
-          <select
-            value={prefs.responseLanguage}
-            aria-describedby="response-hint"
-            onChange={(event) => void onPrefsChange({ responseLanguage: event.target.value as ResponseLanguage })}
-          >
+          <Icon name="globe" size={14} />
+          {prefs.responseLanguage !== 'follow' && <span aria-hidden="true">{prefs.responseLanguage.toUpperCase()}</span>}
+          <select value={prefs.responseLanguage} onChange={(event) => void onPrefsChange({ responseLanguage: event.target.value as ResponseLanguage })}>
             <option value="follow">{t('response.follow')}</option>
             <option value="tr" lang="tr">
               {LOCALE_NAMES.tr}
@@ -119,19 +211,16 @@ export function Composer({ ref, draft, onDraftChange, prefs, onPrefsChange, stud
             </option>
           </select>
         </label>
-        <span id="response-hint" className="hint composer__hint" title={t('response.hint')}>
-          {kind === 'busy' && task && ACTIVE_STATES.includes(task.state) ? t('composer.busy') : ''}
-        </span>
-        <button
-          type="submit"
-          className="send"
-          disabled={!canSubmit}
-          aria-describedby={canSubmit ? undefined : 'send-disabled'}
-          aria-label={kind === 'revise' ? t('composer.revise') : t('composer.create')}
-          title={`${kind === 'revise' ? t('composer.revise') : t('composer.create')} (⌘↩)`}
-        >
-          <Icon name="arrowUp" size={16} />
-        </button>
+        <span className="hint composer__hint">{step === 'busy' && task && ACTIVE_STATES.includes(task.state) ? t('composer.busy') : ''}</span>
+        {running ? (
+          <button type="button" className="send send--stop" onClick={() => void stopChat(chat.id)} aria-label={t('chat.stop')} title={`${t('chat.stop')} (Esc)`}>
+            <Icon name="stop" size={14} />
+          </button>
+        ) : (
+          <button type="submit" className="send" disabled={!canSubmit} aria-describedby={canSubmit ? undefined : 'send-disabled'} aria-label={action} title={`${action} (↩)`}>
+            <Icon name="arrowUp" size={16} />
+          </button>
+        )}
         <span id="send-disabled" className="sr-only">
           {t('composer.sendDisabled')}
         </span>
