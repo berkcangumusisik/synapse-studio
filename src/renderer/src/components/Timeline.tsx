@@ -65,8 +65,11 @@ export function Timeline({ task, events, studio, onOpenFile }: { task: Task; eve
     let top = scroller.scrollTop;
     const onScroll = () => {
       if (scroller.clientHeight !== height || height === 0) return;
+      const up = scroller.scrollTop < top;
       top = scroller.scrollTop;
-      atBottom.current = scroller.scrollHeight - top - height < 48;
+      // Content may have grown since this event was queued, so only moving up means "stop following".
+      if (scroller.scrollHeight - top - height < 48) atBottom.current = true;
+      else if (up) atBottom.current = false;
     };
     scroller.addEventListener('scroll', onScroll, { passive: true });
     // Stay at the end when the panel is shown again or its content grows after rendering.
@@ -367,7 +370,7 @@ function EventView({ data, task, repos }: { data: TaskEventData; task: Task; rep
       const queue = data.message.startsWith('queue:');
       return (
         <p className="callout callout--error" role="status">
-          {queue ? t('error.queue', { title: data.message.slice(6) }) : data.message === 'interrupted' ? t('reason.interrupted') : data.message === 'no_changes' ? t('diff.empty') : `${t('error.title')}: ${data.message}`}
+          {queue ? t('error.queue', { title: data.message.slice(6) }) : data.message === 'interrupted' ? t('reason.interrupted') : data.message === 'no_changes' ? t('diff.empty') : data.message === 'session_lost' ? t('reason.session_lost') : `${t('error.title')}: ${data.message}`}
         </p>
       );
     }

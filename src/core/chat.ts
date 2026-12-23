@@ -163,7 +163,9 @@ export class Chats {
       if (!turn.stopped && !stopReason && !lost) this.event(taskId, { kind: 'error', message: `claude_exit_${code}: ${stderr}` });
       finish();
       // The CLI no longer has this session (it cleans up old ones): continue in a new one.
-      if (lost) this.runTurn(this.store.updateTask(taskId, { claudeSession: null }), text, null);
+      if (!lost) return;
+      this.event(taskId, { kind: 'error', message: 'session_lost' });
+      this.runTurn(this.store.updateTask(taskId, { claudeSession: null }), text, null);
     });
     // A message that starts with "/" would be read as a CLI command.
     session.send(text.startsWith('/') ? `The user wrote:\n${text}` : text);

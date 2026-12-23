@@ -176,7 +176,7 @@ describe('direct chat', () => {
     while (of(chat.id, 'agent_text').length < 2) await new Promise((r) => setTimeout(r, 15));
     await until(chat.id, 'chat');
     expect(spawns().map((s) => Boolean(s.resume))).toEqual([false, true, false]);
-    expect(of(chat.id, 'error')).toHaveLength(0);
+    expect(of(chat.id, 'error')).toEqual([{ kind: 'error', message: 'session_lost' }]); // said, not hidden
     expect(of(chat.id, 'user_message')).toHaveLength(2);
   });
 

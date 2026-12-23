@@ -31,12 +31,21 @@ test('chat with a developer and decide on each edit', async () => {
   await p.getByRole('tab', { name: 'Ofis' }).click();
   await expect(p.getByTestId('desk-backend')).toContainText('Sizi bekliyor');
 
-  // Typing a digit into the reply box is text, not an answer.
-  await box.fill('x');
-  await box.press('1');
+  // Digits typed into a field are text, even as its first character; a hidden card cannot be answered either.
+  const reason = p.getByRole('textbox', { name: 'Ne yapılsın? (isteğe bağlı)' });
+  for (const field of [reason, box]) {
+    await field.press('2');
+    await field.press('1');
+    await expect(field).toHaveValue('21');
+    await field.fill('');
+  }
+  await p.getByRole('tab', { name: /^Ajanlar/ }).click();
+  await p.keyboard.press('1');
+  await p.getByRole('tab', { name: 'Sohbet' }).click();
   await expect(card.getByRole('button', { name: 'Evet', exact: true })).toBeVisible();
-  await box.fill('');
-  await box.press('1');
+  await expect(p.getByRole('combobox', { name: 'Düzenleme izni' })).toHaveValue('ask');
+  expect(existsSync(join(repo, 'src/a.ts'))).toBe(false);
+  await p.keyboard.press('1');
   await expect(p.getByText('Bitti.')).toBeVisible();
   expect(readFileSync(join(repo, 'src/a.ts'), 'utf8')).toBe('export const a = 1;\n');
 

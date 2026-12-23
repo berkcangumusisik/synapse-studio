@@ -644,5 +644,6 @@
   "team.reviewer": "Reviewer",
   "composer.role": "Who you are talking to",
   "diff.file.new": "new",
-  "diff.file.deleted": "deleted"
+  "diff.file.deleted": "deleted",
+  "reason.session_lost": "The earlier session is gone. Claude continues in a new one and does not remember the older messages."
 }

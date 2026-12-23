@@ -155,7 +155,7 @@ test('README demo', async () => {
   await expect(p.getByRole('button', { name: 'Yes', exact: true })).toBeVisible();
   await pause(1800);
   await shot(app, p, 'chat');
-  await p.keyboard.press('1');
+  await p.getByRole('button', { name: 'Yes', exact: true }).click();
   await expect(p.getByText('same behaviour')).toBeVisible();
   await pause(1200);
 

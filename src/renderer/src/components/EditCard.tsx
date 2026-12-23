@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { EditDecision, Repository, TaskEventData } from '@shared/tasks';
 import { useI18n } from '../i18n';
 import type { OpenFile } from './CenterArea';
@@ -40,14 +40,17 @@ export function EditCard({
   const waiting = active && !data.auto && !answer;
   const refused = answer?.decision === 'deny' || answer?.decision === 'expired';
   const [open, setOpen] = useState(true);
+  const root = useRef<HTMLElement>(null);
 
   useEffect(() => {
     if (!waiting) return;
-    // 1, 2 and 3 answer from anywhere except while something is being typed.
+    // 1, 2 and 3 answer only when they cannot mean anything else: never from a field, not even an empty one,
+    // and never for a card the user cannot see.
     const onKey = (e: KeyboardEvent) => {
       const el = document.activeElement;
-      const typing = el instanceof HTMLSelectElement || ((el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) && el.value !== '');
-      if (typing || e.metaKey || e.ctrlKey || e.altKey || document.querySelector('dialog[open]')) return;
+      const field = el instanceof HTMLElement && (el.isContentEditable || el.matches('input, textarea, select'));
+      const visible = root.current !== null && root.current.getClientRects().length > 0;
+      if (field || !visible || e.repeat || e.metaKey || e.ctrlKey || e.altKey || document.querySelector('dialog[open]')) return;
       const decision = ({ '1': 'allow', '2': 'allow_all', '3': 'deny' } as const)[e.key];
       if (!decision) return;
       e.preventDefault();
@@ -59,7 +62,7 @@ export function EditCard({
 
   let line = 0;
   return (
-    <section className={`edit ${waiting ? 'edit--waiting' : ''} ${refused ? 'edit--refused' : ''}`} aria-label={t('edit.label', { path: shown })}>
+    <section ref={root} className={`edit ${waiting ? 'edit--waiting' : ''} ${refused ? 'edit--refused' : ''}`} aria-label={t('edit.label', { path: shown })}>
       <header className="edit__head">
         <span className="tool__dot" aria-hidden="true">⏺</span>
         <strong>{data.preview.created ? t('edit.create') : t('edit.update')}</strong>
