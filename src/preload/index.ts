@@ -4,6 +4,7 @@ import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron';
 import type { CoreEventMessage, CoreMethods, CoreMethod, MenuCommand, Preferences } from '@shared/types';
 import type { Repository } from '@shared/tasks';
 import { isCoreMethod } from '@shared/types';
+import type { TerminalEvent } from '@shared/terminal';
 import type { SynapseApi } from './api';
 
 const api: SynapseApi = {
@@ -82,6 +83,17 @@ const api: SynapseApi = {
   storage: {
     report: () => ipcRenderer.invoke('storage:report'),
     clean: (keys) => ipcRenderer.invoke('storage:clean', keys),
+  },
+  terminal: {
+    create: (repoId, cols, rows) => ipcRenderer.invoke('terminal:create', repoId, cols, rows),
+    write: (id, data) => void ipcRenderer.invoke('terminal:write', id, data),
+    resize: (id, cols, rows) => void ipcRenderer.invoke('terminal:resize', id, cols, rows),
+    close: (id) => void ipcRenderer.invoke('terminal:close', id),
+    onEvent(listener) {
+      const handler = (_e: IpcRendererEvent, event: TerminalEvent) => listener(event);
+      ipcRenderer.on('terminal:event', handler);
+      return () => ipcRenderer.off('terminal:event', handler);
+    },
   },
   preview: {
     open: (id, spec) => ipcRenderer.invoke('preview:open', id, spec),

@@ -81,6 +81,15 @@ const MIGRATIONS: string[] = [
   `ALTER TABLE tasks ADD COLUMN mode TEXT NOT NULL DEFAULT '{}';
    ALTER TABLE tasks ADD COLUMN alt_plans TEXT NOT NULL DEFAULT '[]';
    CREATE TABLE visual_baselines (key TEXT PRIMARY KEY, png BLOB NOT NULL, width INTEGER NOT NULL, height INTEGER NOT NULL, created_at TEXT NOT NULL);`,
+  // Files as they were before a chat message changed them. before NULL: the file did not exist.
+  `CREATE TABLE checkpoints (
+     task_id TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+     event_id INTEGER NOT NULL,
+     path TEXT NOT NULL,
+     before BLOB,
+     after_hash TEXT,
+     PRIMARY KEY (task_id, event_id, path)
+   );`,
 ];
 
 interface TaskRow {
@@ -299,6 +308,29 @@ export class Store {
   listEvents(taskId: string): TaskEvent[] {
     const rows = this.db.prepare('SELECT id, task_id, at, data FROM task_events WHERE task_id = ? ORDER BY id').all(taskId) as { id: number; task_id: string; at: string; data: string }[];
     return rows.map((r) => ({ id: r.id, taskId: r.task_id, at: r.at, data: JSON.parse(r.data) as TaskEventData }));
+  }
+
+  // Checkpoints
+
+  /** Keeps the first version seen in a turn; later edits in the same turn only move the expected result. */
+  addCheckpoint(taskId: string, eventId: number, path: string, before: Buffer | null, afterHash: string | null): void {
+    this.db
+      .prepare('INSERT INTO checkpoints (task_id, event_id, path, before, after_hash) VALUES (?, ?, ?, ?, ?) ON CONFLICT(task_id, event_id, path) DO UPDATE SET after_hash = excluded.after_hash')
+      .run(taskId, eventId, path, before, afterHash);
+  }
+
+  setCheckpointResult(taskId: string, eventId: number, path: string, afterHash: string | null): void {
+    this.db.prepare('UPDATE checkpoints SET after_hash = ? WHERE task_id = ? AND event_id = ? AND path = ?').run(afterHash, taskId, eventId, path);
+  }
+
+  /** Checkpoints of a message and everything after it, oldest first. */
+  checkpointsFrom(taskId: string, eventId: number): { eventId: number; path: string; before: Buffer | null; afterHash: string | null }[] {
+    const rows = this.db.prepare('SELECT event_id, path, before, after_hash FROM checkpoints WHERE task_id = ? AND event_id >= ? ORDER BY event_id').all(taskId, eventId) as { event_id: number; path: string; before: Uint8Array | null; after_hash: string | null }[];
+    return rows.map((r) => ({ eventId: r.event_id, path: r.path, before: r.before ? Buffer.from(r.before) : null, afterHash: r.after_hash }));
+  }
+
+  removeCheckpoints(taskId: string, eventId: number, path: string): void {
+    this.db.prepare('DELETE FROM checkpoints WHERE task_id = ? AND event_id >= ? AND path = ?').run(taskId, eventId, path);
   }
 
   // Provider limits (last values reported by the providers)

@@ -18,6 +18,7 @@ import type { CodexFileChange } from './agents/codex';
 import { ANSWER_INTENTS, INTENT_PROMPTS, MAX_DEVELOPERS, PRESET_SETTINGS, ROLES, type TaskMode } from '@shared/modes';
 import { realpathSync } from 'node:fs';
 import { buildPolicy } from './agents/policy';
+import { plainMentions } from './chat';
 
 export const MAX_REVIEW_ROUNDS = 2;
 type TurnResult = { ok: true; text: string } | { ok: false; reason: string; blocked: boolean };
@@ -238,6 +239,23 @@ export class TaskEngine {
     void this.runTests(task);
   }
 
+  /** The user's comments on the finished changes: another fixing round, then review and tests as usual. */
+  async comment(taskId: string, comments: string): Promise<void> {
+    const text = comments.trim();
+    if (!text) throw new Error('empty_prompt');
+    const task = this.requireState(taskId, ['ready', 'needs_decision']);
+    const previous = task.state;
+    if (!(await this.prepareBranches(task))) {
+      // Nothing started: the task stays as finished as it was, and the event above says why.
+      const now = this.store.getTask(taskId)!;
+      if (now.state !== previous) this.setState(now, previous);
+      return;
+    }
+    this.event(taskId, { kind: 'user_message', text });
+    const current = this.store.getTask(taskId)!;
+    void this.runImplementers(current, 'fixing', ['The user reviewed your changes and left these comments:', plainMentions(text, this.repos(current)), 'Read the affected files first, then address every comment.', ...this.implementRules(current)].join('\n\n'));
+  }
+
   diffs(taskId: string): Promise<RepoDiff[]> {
     const task = this.store.getTask(taskId);
     if (!task) return Promise.resolve([]);
@@ -313,7 +331,7 @@ export class TaskEngine {
       ...(suggested.length ? [`Files the local index suggests may be relevant: ${suggested.map((f) => `${f.repo}/${f.path}`).join(', ')}.`] : []),
       ...(memories.length ? ['Project notes the user keeps for this work:', ...memories.map((m) => `- (${m.kind}) ${m.text}`)] : []),
       '',
-      `Task: ${task.prompt}`,
+      `Task: ${plainMentions(task.prompt, repos)}`,
       '',
       ...finish,
       `Reply in ${this.replyLanguage(task.responseLanguage)}.`,

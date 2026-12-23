@@ -44,11 +44,12 @@ export function EditCard({
 
   useEffect(() => {
     if (!waiting) return;
-    // 1, 2 and 3 answer only when they cannot mean anything else: never from a field, not even an empty one,
+    // 1, 2 and 3 answer only when they cannot mean anything else: never from a field (Monaco's is a plain
+    // element), not even an empty one,
     // and never for a card the user cannot see.
     const onKey = (e: KeyboardEvent) => {
       const el = document.activeElement;
-      const field = el instanceof HTMLElement && (el.isContentEditable || el.matches('input, textarea, select'));
+      const field = el instanceof HTMLElement && (el.isContentEditable || el.closest('input, textarea, select, .monaco-editor, .xterm') !== null);
       const visible = root.current !== null && root.current.getClientRects().length > 0;
       if (field || !visible || e.repeat || e.metaKey || e.ctrlKey || e.altKey || document.querySelector('dialog[open]')) return;
       const decision = ({ '1': 'allow', '2': 'allow_all', '3': 'deny' } as const)[e.key];

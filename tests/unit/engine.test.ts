@@ -281,3 +281,24 @@ describe('tool policy', () => {
     expect(policy('WebFetch', { url: 'https://example.com' }).decision).toBe('deny');
   });
 });
+
+describe('comments on finished changes', () => {
+  it('start one more fixing round with review and tests, and keep the task finished when it cannot start', async () => {
+    await setup({ claude: { writes: [{ path: 'a.txt', content: 'bir' }] } });
+    const repo = createRepo();
+    const task = engine.create({ prompt: 'x', repoIds: [addRepo(repo).id], responseLanguage: 'follow' });
+    engine.startPlanning(task.id);
+    await waitFor(task.id, ['awaiting_approval']);
+    await engine.approve(task.id);
+    expect(await waitFor(task.id, ['ready', 'failed'])).toBe('ready');
+    fakes.configure({ claude: { writes: [{ path: 'a.txt', content: 'iki' }] } });
+    await engine.comment(task.id, '- a.txt:1 — iki yaz');
+    expect(await waitFor(task.id, ['ready', 'failed'])).toBe('ready');
+    expect(readFileSync(join(repo, 'a.txt'), 'utf8')).toBe('iki');
+    expect(fakes.calls().some((c) => c.agent === 'claude' && c.kind === 'turn' && String(c.text).includes('a.txt:1 — iki yaz'))).toBe(true);
+    // Another branch with uncommitted edits is checked out: nothing starts and the task stays ready.
+    git(repo, 'switch', '-q', '-c', 'other');
+    await engine.comment(task.id, 'bir daha');
+    expect(store.getTask(task.id)!.state).toBe('ready');
+  });
+});

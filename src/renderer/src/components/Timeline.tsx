@@ -7,6 +7,7 @@ import { useI18n } from '../i18n';
 import type { Studio } from '../studio';
 import { reasonText } from './Inspector';
 import { StateBadge } from './StateBadge';
+import { Dialog } from './Dialog';
 import { Avatar, Icon } from './Icon';
 import type { Repository } from '@shared/tasks';
 import { Markdown } from './Markdown';
@@ -54,6 +55,16 @@ export function Timeline({ task, events, studio, onOpenFile }: { task: Task; eve
   const { t } = useI18n();
   const lead = task.mode.intent === 'chat' ? task.mode.roles.find(isDeveloperRole) : undefined;
   const answers = new Map(events.flatMap((e) => (e.data.kind === 'edit_answer' ? [[e.data.id, e.data] as const] : [])));
+  // Messages after which Claude changed files, in a chat that is not answering right now.
+  const rewindable = new Set<number>();
+  if (task.mode.intent === 'chat' && task.state === 'chat') {
+    let message = 0;
+    for (const e of events) {
+      if (e.data.kind === 'user_message') message = e.id;
+      else if (message && e.data.kind === 'edit' && (e.data.auto || ['allow', 'allow_all'].includes(answers.get(e.data.id)?.decision ?? ''))) rewindable.add(message);
+    }
+  }
+  const [rewindTo, setRewindTo] = useState<number | null>(null);
   const end = useRef<HTMLDivElement>(null);
   const shownTask = useRef<string | null>(null);
   const atBottom = useRef(true);
@@ -111,7 +122,14 @@ export function Timeline({ task, events, studio, onOpenFile }: { task: Task; eve
           <li key={item.key} className={`event event--${'tools' in item ? 'tools' : 'usage' in item ? 'usage' : item.data.kind}`}>
             {'tools' in item ? (
               <ToolGroup tools={item.tools} repos={studio.repos} onOpenFile={onOpenFile} />
-            ) : 'usage' in item ? null : item.data.kind === 'edit' ? (
+            ) : 'usage' in item ? null : item.data.kind === 'user_message' && rewindable.has(Number(item.key)) ? (
+              <div className="msg-wrap">
+                <EventView data={item.data} task={task} repos={studio.repos} />
+                <button type="button" className="msg-wrap__rewind" onClick={() => setRewindTo(Number(item.key))} aria-label={t('rewind.button')} title={t('rewind.button')}>
+                  <Icon name="history" size={14} />
+                </button>
+              </div>
+            ) : item.data.kind === 'edit' ? (
               <EditItem data={item.data} answer={answers.get(item.data.id)} task={task} studio={studio} onOpenFile={onOpenFile} />
             ) : (
               <EventView data={item.data} task={task} repos={studio.repos} />
@@ -129,10 +147,29 @@ export function Timeline({ task, events, studio, onOpenFile }: { task: Task; eve
       )}
       {studio.error && (
         <p className="callout callout--error" role="alert">
-          {t('error.title')}: {studio.error}
+          {studio.error.startsWith('repo_busy:') ? t('error.repo_busy', { title: studio.error.slice(10) }) : `${t('error.title')}: ${studio.error}`}
         </p>
       )}
       <div ref={end} />
+      <Dialog open={rewindTo !== null} onClose={() => setRewindTo(null)} labelledBy="rewind-title" className="confirm">
+        <h2 id="rewind-title">{t('rewind.title')}</h2>
+        <p className="hint">{t('rewind.body')}</p>
+        <div className="confirm__actions">
+          <button type="button" className="button" onClick={() => setRewindTo(null)}>
+            {t('editor.cancel')}
+          </button>
+          <button
+            type="button"
+            className="button button--primary"
+            onClick={() => {
+              void studio.rewind(task.id, rewindTo!);
+              setRewindTo(null);
+            }}
+          >
+            {t('rewind.confirm')}
+          </button>
+        </div>
+      </Dialog>
     </div>
   );
 }
@@ -302,6 +339,13 @@ function EventView({ data, task, repos }: { data: TaskEventData; task: Task; rep
       return (
         <p className="callout callout--warn" role="status">
           <strong>{t('external.title', { path: data.path.split('/').slice(-2).join('/') })}</strong> {data.owned ? t('external.owned') : t('external.unowned')}
+        </p>
+      );
+    case 'rewind':
+      return (
+        <p className="note">
+          <Icon name="history" size={13} /> {t('rewind.done', { count: data.restored.length })}
+          {data.skipped.length > 0 && ` ${t('rewind.skipped', { files: data.skipped.map((f) => shortPaths(f, repos)).join(', ') })}`}
         </p>
       );
     case 'resumed':

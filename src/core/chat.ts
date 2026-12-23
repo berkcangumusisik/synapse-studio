@@ -1,8 +1,10 @@
 // Direct chat with Claude, like Claude Code: one conversation per chat, one CLI turn per message.
 // Edits happen on the branch that is checked out, and each one waits for the user's permission unless they
 // switched this chat to "accept edits". Shell stays blocked and nothing is ever committed.
-import { randomUUID } from 'node:crypto';
-import type { EditDecision, Repository, Task, TaskEventData, TaskState } from '@shared/tasks';
+import { createHash, randomUUID } from 'node:crypto';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { dirname, isAbsolute, join } from 'node:path';
+import type { EditDecision, Repository, Task, TaskEvent, TaskEventData, TaskState } from '@shared/tasks';
 import type { ChatPermission, DeveloperRole, Preset } from '@shared/modes';
 import { DEFAULT_MODE, isDeveloperRole, PRESET_SETTINGS, ROLES } from '@shared/modes';
 import type { Store, TaskRecord } from './db';
@@ -11,19 +13,25 @@ import { ClaudeSession, type ClaudeResult, type ToolDecision, type ToolPolicy } 
 import { buildPolicy } from './agents/policy';
 import type { GitRunner } from './git';
 import { hashFile } from './ownership';
-import { previewEdit } from './edit-preview';
+import { applyEdit, previewEdit } from './edit-preview';
 
 const WRITE_TOOLS = new Set(['Write', 'Edit', 'MultiEdit', 'NotebookEdit']);
 /** Task states in which other agents may be writing to a repository. */
 export const TASK_WRITING: readonly TaskState[] = ['preflight', 'implementing', 'reviewing', 'fixing', 'testing'];
 
+const MAX_CHECKPOINT = 5 * 1024 * 1024;
+const targetOf = (input: Record<string, unknown>) => String(input.file_path ?? input.notebook_path ?? '');
+
 interface Pending {
   path: string;
+  input: Record<string, unknown>;
   hash: string | null;
   resolve: (decision: ToolDecision) => void;
 }
 
 interface Turn {
+  /** The user message this turn answers; its checkpoints are stored under this id. */
+  eventId: number;
   session: ClaudeSession;
   pending: Map<string, Pending>;
   stopped: boolean;
@@ -50,8 +58,10 @@ export class Chats {
     private options: ChatOptions = {},
   ) {}
 
-  private event(taskId: string, data: TaskEventData) {
-    this.emit('task_event', this.store.addEvent(taskId, data));
+  private event(taskId: string, data: TaskEventData): TaskEvent {
+    const event = this.store.addEvent(taskId, data);
+    this.emit('task_event', event);
+    return event;
   }
 
   private setState(taskId: string, state: TaskState): void {
@@ -92,16 +102,17 @@ export class Chats {
     const text = message.trim();
     if (!text) throw new Error('empty_prompt');
     if (this.turns.has(taskId) || this.reviewing.has(taskId)) throw new Error('task_busy');
-    this.event(taskId, { kind: 'user_message', text });
-    this.runTurn(task, text);
+    const note = this.rewindNote(taskId);
+    const { id } = this.event(taskId, { kind: 'user_message', text });
+    this.runTurn(task, id, note + plainMentions(text, this.repos(task)));
   }
 
-  private runTurn(task: TaskRecord, text: string, resume = task.claudeSession): void {
+  private runTurn(task: TaskRecord, eventId: number, text: string, resume = task.claudeSession): void {
     const taskId = task.id;
     const repos = this.repos(task);
     const check = this.agents.canRun('claude'); // before every message, not once per chat
-    if (!check.ok) return this.event(taskId, { kind: 'stopped', agent: 'claude', reason: check.reason });
-    if (repos.length === 0) return this.event(taskId, { kind: 'error', message: 'no_repository' });
+    if (!check.ok) return void this.event(taskId, { kind: 'stopped', agent: 'claude', reason: check.reason });
+    if (repos.length === 0) return void this.event(taskId, { kind: 'error', message: 'no_repository' });
 
     const preset = PRESET_SETTINGS[task.mode.preset] ?? PRESET_SETTINGS.balanced;
     const session = new ClaudeSession({
@@ -117,8 +128,12 @@ export class Chats {
       effort: this.options.claudeEffort ?? preset.claudeEffort,
       systemPrompt: this.systemPrompt(task, repos),
       streamText: true,
+      onWritten: (_tool, input) => {
+        const path = targetOf(input);
+        if (path) this.store.setCheckpointResult(taskId, eventId, path, hashFile(path));
+      },
     });
-    const turn: Turn = { session, pending: new Map(), stopped: false };
+    const turn: Turn = { eventId, session, pending: new Map(), stopped: false };
     this.turns.set(taskId, turn);
     this.setState(taskId, 'chatting');
     let plan: string | null = null;
@@ -139,7 +154,8 @@ export class Chats {
     session.on('text', (t: string) => this.event(taskId, { kind: 'agent_text', agent: 'claude', text: t }));
     session.on('tool', (tool: { name: string; summary: string; decision: 'allow' | 'deny' }, input: Record<string, unknown>) => {
       if (tool.decision === 'allow' && WRITE_TOOLS.has(tool.name)) {
-        // Accepted without asking: still shown, with the same diff as a permission card.
+        // Accepted without asking: still kept and shown, with the same diff as a permission card.
+        this.checkpoint(taskId, eventId, input);
         this.recordEdit(taskId, tool.name, input, true);
       } else if (tool.name !== 'ExitPlanMode') this.event(taskId, { kind: 'tool', agent: 'claude', ...tool });
     });
@@ -165,7 +181,7 @@ export class Chats {
       // The CLI no longer has this session (it cleans up old ones): continue in a new one.
       if (!lost) return;
       this.event(taskId, { kind: 'error', message: 'session_lost' });
-      this.runTurn(this.store.updateTask(taskId, { claudeSession: null }), text, null);
+      this.runTurn(this.store.updateTask(taskId, { claudeSession: null }), eventId, text, null);
     });
     // A message that starts with "/" would be read as a CLI command.
     session.send(text.startsWith('/') ? `The user wrote:\n${text}` : text);
@@ -204,7 +220,7 @@ export class Chats {
   }
 
   private recordEdit(taskId: string, tool: string, input: Record<string, unknown>, auto: boolean): { id: string; path: string } {
-    const path = String(input.file_path ?? input.notebook_path ?? '');
+    const path = targetOf(input);
     const id = randomUUID();
     this.event(taskId, { kind: 'edit', id, tool, path, preview: previewEdit(path, input), auto });
     return { id, path };
@@ -215,7 +231,7 @@ export class Chats {
     if (!turn || turn.stopped) return Promise.resolve({ decision: 'deny', reason: 'The user stopped this turn.' });
     const { id, path } = this.recordEdit(taskId, tool, input, false);
     this.setState(taskId, 'chat_waiting');
-    return new Promise((resolve) => turn.pending.set(id, { path, hash: hashFile(path), resolve }));
+    return new Promise((resolve) => turn.pending.set(id, { path, input, hash: hashFile(path), resolve }));
   }
 
   answer(taskId: string, id: string, decision: EditDecision, feedback?: string): void {
@@ -229,8 +245,75 @@ export class Chats {
     if (decision === 'deny') pending.resolve({ decision: 'deny', reason: note ? `The user refused this edit and said: ${note}` : 'The user refused this edit. Ask what they want instead.' });
     // The diff the user approved must still be the change that gets written.
     else if (hashFile(pending.path) !== pending.hash) pending.resolve({ decision: 'deny', reason: 'The file changed while the user was deciding. Read it again and propose the edit again.' });
-    else pending.resolve({ decision: 'allow' });
+    else {
+      this.checkpoint(taskId, turn.eventId, pending.input);
+      pending.resolve({ decision: 'allow' });
+    }
     if (turn.pending.size === 0) this.setState(taskId, 'chatting');
+  }
+
+  /** Remembers a file as it is right before an allowed edit. */
+  private checkpoint(taskId: string, eventId: number, input: Record<string, unknown>): void {
+    const path = targetOf(input);
+    let before: Buffer | null = null;
+    if (existsSync(path)) {
+      before = readFileSync(path);
+      if (before.length > MAX_CHECKPOINT) return; // too large to keep; such a file is simply not offered back
+    }
+    // The expected result, in case the turn stops before the CLI reports the write.
+    const after = applyEdit(before?.toString('utf8') ?? '', input);
+    this.store.addCheckpoint(taskId, eventId, path, before, after === null ? null : createHash('sha256').update(after).digest('hex'));
+  }
+
+  proposal(taskId: string, id: string): { path: string; before: string; after: string } | null {
+    const pending = this.turns.get(taskId)?.pending.get(id);
+    if (!pending) return null;
+    const before = existsSync(pending.path) ? readFileSync(pending.path, 'utf8') : '';
+    const after = applyEdit(before, pending.input);
+    return after === null || before.length + after.length > MAX_CHECKPOINT ? null : { path: pending.path, before, after };
+  }
+
+  /**
+   * Puts files back to how they were before a message. A file is touched only when it still holds exactly what
+   * Claude left; anything the user or another program changed since stays as it is and is reported.
+   */
+  rewind(taskId: string, eventId: number): { restored: string[]; skipped: string[] } {
+    const task = this.chat(taskId);
+    if (this.turns.has(taskId) || this.reviewing.has(taskId)) throw new Error('task_busy');
+    const busy = this.store.listTasks().find((t) => (TASK_WRITING.includes(t.state) || this.turns.has(t.id)) && t.repoIds.some((id) => task.repoIds.includes(id)));
+    if (busy) throw new Error(`repo_busy:${busy.title}`);
+    const files = new Map<string, { before: Buffer | null; afterHash: string | null }>();
+    for (const c of this.store.checkpointsFrom(taskId, eventId)) files.set(c.path, { before: files.has(c.path) ? files.get(c.path)!.before : c.before, afterHash: c.afterHash });
+    const restored: string[] = [];
+    const skipped: string[] = [];
+    const allowed = buildPolicy({ readRoots: [], writeRoots: this.repos(task).map((r) => r.path) });
+    for (const [path, { before, afterHash }] of files) {
+      const current = hashFile(path);
+      const original = before === null ? null : createHash('sha256').update(before).digest('hex');
+      if (current !== original) {
+        if (current !== afterHash || allowed('Write', { file_path: path }).decision !== 'allow') {
+          skipped.push(path);
+          continue;
+        }
+        if (before === null) rmSync(path);
+        else {
+          mkdirSync(dirname(path), { recursive: true });
+          writeFileSync(path, before);
+        }
+        restored.push(path);
+      }
+      this.store.removeCheckpoints(taskId, eventId, path);
+    }
+    this.event(taskId, { kind: 'rewind', restored, skipped });
+    return { restored, skipped };
+  }
+
+  /** Claude's memory still holds the undone edits, so the next message says what was put back. */
+  private rewindNote(taskId: string): string {
+    const events = this.store.listEvents(taskId).map((e) => e.data);
+    const since = events.slice(events.map((e) => e.kind).lastIndexOf('user_message') + 1);
+    const files = [...new Set(since.flatMap((e) => (e.kind === 'rewind' ? e.restored : [])))];
+    return files.length ? `Note: the user undid your earlier edits to these files. Read them again before relying on their content: ${files.join(', ')}.\n\n` : '';
   }
 
   /** Nothing may stay clickable, and the CLI must never wait for an answer that cannot come. */
@@ -282,4 +365,15 @@ export class Chats {
       this.store.updateTask(task.id, { state: 'chat' });
     }
   }
+}
+
+/**
+ * "@src/a.ts" names a file for Claude to read under this app's rules. The CLI would otherwise paste the file's
+ * content into the message itself, secrets included, so the "@" is removed from existing files.
+ */
+export function plainMentions(text: string, repos: Pick<Repository, 'path'>[]): string {
+  return text.replace(/(^|[\s(])@([^\s@]+)/g, (match, before: string, target: string) => {
+    const path = target.replace(/[),.;!?]+$/, '').replace(/:\d+(-\d+)?$/, '');
+    return path && repos.some((r) => existsSync(isAbsolute(path) ? path : join(r.path, path))) ? `${before}${target}` : match;
+  });
 }

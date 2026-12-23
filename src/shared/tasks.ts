@@ -154,6 +154,8 @@ export type TaskEventData =
   /** An edit in a direct chat. `auto`: the chat accepts edits, so no permission was asked. */
   | { kind: 'edit'; id: string; tool: string; path: string; preview: EditPreview; auto: boolean }
   /** `expired`: the turn ended before the user decided; nothing was written. */
+  /** Files put back to how they were before a message. `skipped` were changed by someone else since. */
+  | { kind: 'rewind'; restored: string[]; skipped: string[] }
   | { kind: 'edit_answer'; id: string; decision: EditDecision | 'expired'; feedback?: string }
   | { kind: 'plan'; text: string }
   | { kind: 'preflight'; results: PreflightResult[] }

@@ -13,7 +13,8 @@ import { SettingsDialog } from './SettingsDialog';
 import { CommandPalette, type PaletteCommand, type PaletteMode } from './CommandPalette';
 import { Dialog } from './Dialog';
 import { useEditor, type OpenFile } from '../editor';
-import type { EditorHandle } from './EditorPane';
+import type { EditorHandle, Lines } from './EditorPane';
+import { savedRole } from './Composer';
 import { ActivityBar } from './ActivityBar';
 import { StatusBar } from './StatusBar';
 import type { CenterTab } from './CenterArea';
@@ -51,8 +52,33 @@ export function Workbench({ ref, prefs, studio, draft, onDraftChange, onLocaleCh
   const [inspectorOpen, setInspectorOpen] = useState(true);
 
   // Menu commands are registered once; they read the current editor here.
-  const live = useRef({ tab, active: store.active, save: store.save, close: store.close });
-  live.current = { tab, active: store.active, save: store.save, close: store.close };
+  const mention = (file: { repoId: string; path: string }, lines?: Lines) => {
+    // Chats run in their first repository; files elsewhere need their full path.
+    const home = studio.selectedTask?.mode.intent === 'chat' ? studio.selectedTask.repoIds[0] : file.repoId;
+    const root = studio.repos.find((r) => r.id === file.repoId)?.path;
+    return `@${home === file.repoId ? file.path : `${root}/${file.path}`}${lines ? `:${lines.from}-${lines.to}` : ''}`;
+  };
+  /** Cmd+L with code selected adds those lines to the message, as in Cursor. */
+  const mentionSelection = () => {
+    const lines = tab === 'file' ? editor.current?.selection() : null;
+    if (lines && store.activeTab) onDraftChange(`${draft}${draft && !/\s$/.test(draft) ? ' ' : ''}${mention(store.activeTab, lines)} `);
+  };
+  const askAbout = async (text: string, lines: Lines): Promise<boolean> => {
+    const file = store.activeTab;
+    // Claude reads the file from disk, so what is on screen must be there first.
+    if (!file || !(await store.save(file.key))) return false;
+    openSide('chat');
+    const chat = studio.selectedTask;
+    if (chat?.mode.intent === 'chat' && chat.repoIds.includes(file.repoId)) {
+      const message = `${text}\n\n${mention(file, lines)}`;
+      if (chat.state === 'chat') return studio.sendChat(chat.id, message);
+      studio.enqueue(chat.id, message);
+      return true;
+    }
+    return studio.startChat(`${text}\n\n@${file.path}:${lines.from}-${lines.to}`, [file.repoId], 'ask', 'balanced', savedRole());
+  };
+  const live = useRef({ tab, active: store.active, save: store.save, close: store.close, mentionSelection });
+  live.current = { tab, active: store.active, save: store.save, close: store.close, mentionSelection };
   const selectTab = (next: CenterTab) => {
     setTab(next);
     if (next !== 'file') setView(next);
@@ -92,10 +118,14 @@ export function Workbench({ ref, prefs, studio, draft, onDraftChange, onLocaleCh
         if (live.current.tab === 'file' && live.current.active) live.current.close(live.current.active);
         break;
       case 'inline-edit':
-        setPalette('commands');
+        // In the editor: ask about the selected lines. Elsewhere the key opens the commands, as before.
+        if (live.current.tab === 'file' && live.current.active) editor.current?.ask();
+        else setPalette('commands');
         break;
       case 'toggle-terminal':
-        toggle(terminal.current);
+        // Open tall enough to work in, not at the smallest size.
+        if (terminal.current?.isCollapsed()) terminal.current.resize('240px');
+        else terminal.current?.collapse();
         break;
       case 'toggle-navigator':
         toggle(navigator.current);
@@ -104,6 +134,7 @@ export function Workbench({ ref, prefs, studio, draft, onDraftChange, onLocaleCh
         toggle(inspector.current);
         break;
       case 'focus-composer':
+        live.current.mentionSelection();
         setSide('chat');
         if (inspector.current?.isCollapsed()) inspector.current.expand();
         setTimeout(() => composer.current?.focus(), 0);
@@ -176,7 +207,7 @@ export function Workbench({ ref, prefs, studio, draft, onDraftChange, onLocaleCh
         <Panel id="center" minSize="30%" className="pane pane--center">
           <Group orientation="vertical">
             <Panel id="main" minSize="30%" className="island">
-              <CenterArea tab={tab} view={view} onTab={selectTab} store={store} editorRef={editor} onDraftChange={onDraftChange} onUseForTask={() => openSide('chat')} studio={studio} />
+              <CenterArea tab={tab} view={view} onTab={selectTab} store={store} editorRef={editor} onAsk={askAbout} onDraftChange={onDraftChange} onUseForTask={() => openSide('chat')} studio={studio} />
             </Panel>
             <Separator className="resize-handle resize-handle--horizontal" />
             <Panel
@@ -189,7 +220,7 @@ export function Workbench({ ref, prefs, studio, draft, onDraftChange, onLocaleCh
               className="island island--terminal"
               onResize={(size) => setTerminalOpen(size.inPixels > 40)}
             >
-              <TerminalPanel open={terminalOpen} onToggle={() => run('toggle-terminal')} output={studio.terminal} />
+              <TerminalPanel open={terminalOpen} onToggle={() => run('toggle-terminal')} output={studio.terminal} repos={studio.repos} repoId={store.activeTab?.repoId ?? studio.selectedTask?.repoIds[0] ?? null} />
             </Panel>
           </Group>
         </Panel>

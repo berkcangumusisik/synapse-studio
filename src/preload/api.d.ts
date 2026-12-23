@@ -1,3 +1,4 @@
+import type { TerminalEvent, TerminalInfo } from '@shared/terminal';
 import type { GitHubRepo, GitHubStatus } from '@shared/github';
 import type { CoreEventMessage, CoreMethods, CoreMethod, MenuCommand, Preferences } from '../shared/types';
 import type { Repository } from '../shared/tasks';
@@ -64,6 +65,14 @@ export interface SynapseApi {
   storage: {
     report(): Promise<{ database: number; folders: { key: string; bytes: number; files: number }[] }>;
     clean(keys: string[]): Promise<boolean>;
+  };
+  /** The user's own shells. */
+  terminal: {
+    create(repoId: string, cols: number, rows: number): Promise<TerminalInfo>;
+    write(id: string, data: string): void;
+    resize(id: string, cols: number, rows: number): void;
+    close(id: string): void;
+    onEvent(listener: (event: TerminalEvent) => void): () => void;
   };
   preview: {
     open(id: string, spec: PreviewSpec): Promise<void>;

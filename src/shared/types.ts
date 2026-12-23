@@ -73,6 +73,11 @@ export interface CoreMethods {
   'chat.stop': { params: { taskId: string }; result: null };
   'chat.answer': { params: { taskId: string; id: string; decision: EditDecision; feedback?: string }; result: null };
   'chat.options': { params: { taskId: string; permission?: ChatPermission; preset?: Preset }; result: null };
+  /** The full text before and after an edit that waits for permission, for the review in the editor. */
+  'chat.proposal': { params: { taskId: string; id: string }; result: { path: string; before: string; after: string } | null };
+  'chat.rewind': { params: { taskId: string; eventId: number }; result: { restored: string[]; skipped: string[] } };
+  /** Comments on a finished task's changes start another fixing round. */
+  'tasks.comment': { params: { taskId: string; text: string }; result: null };
   'chat.review': { params: { taskId: string }; result: null };
   'index.status': { params: undefined; result: IndexStatus[] };
   'index.update': { params: { repoId: string }; result: IndexStatus };
@@ -124,7 +129,7 @@ export const CORE_METHODS: readonly CoreMethod[] = [
   'prefs.get', 'prefs.set', 'core.info', 'agents.status', 'agents.refresh', 'repos.list', 'repos.update', 'repos.remove',
   'tasks.list', 'tasks.events', 'tasks.create', 'tasks.startPlanning', 'tasks.revise', 'tasks.planOnly', 'tasks.approve',
   'tasks.cancel', 'tasks.acceptFindings', 'tasks.diff', 'tasks.resume', 'tasks.choosePlan',
-  'chat.start', 'chat.send', 'chat.stop', 'chat.answer', 'chat.options', 'chat.review', 'index.status', 'index.update', 'index.search',
+  'chat.start', 'chat.send', 'chat.stop', 'chat.answer', 'chat.options', 'chat.review', 'chat.proposal', 'chat.rewind', 'tasks.comment', 'index.status', 'index.update', 'index.search',
   'memory.list', 'memory.create', 'memory.update', 'memory.confirm', 'memory.delete', 'servers.list', 'servers.start',
   'servers.stop', 'locales.detect', 'l10n.audit', 'project.map', 'files.list', 'files.read', 'files.write', 'files.paths', 'prototypes.list', 'prototypes.create', 'prototypes.generate', 'prototypes.regenerate',
   'prototypes.combine', 'prototypes.note', 'prototypes.choose', 'prototypes.stop', 'prototypes.delete', 'prototypes.entry',

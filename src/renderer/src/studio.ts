@@ -1,6 +1,6 @@
 // Renderer-side state for agents, repositories, tasks and their live events.
 // Loaded once; afterwards it only follows core events. A language switch never reloads anything.
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { AgentsSnapshot, CoreEventMessage, ResponseLanguage } from '@shared/types';
 import type { AgentStatus, ProviderLimits } from '@shared/agents';
 import type { EditDecision, Repository, Task, TaskEvent } from '@shared/tasks';
@@ -49,6 +49,13 @@ export interface Studio {
   answerEdit(taskId: string, id: string, decision: EditDecision, feedback?: string): Promise<void>;
   stopChat(taskId: string): Promise<void>;
   reviewChat(taskId: string): Promise<void>;
+  /** Messages typed while a chat was answering; sent one by one as it becomes free. */
+  queue: string[];
+  enqueue(taskId: string, text: string): void;
+  dequeue(taskId: string, index: number): void;
+  rewind(taskId: string, eventId: number): Promise<void>;
+  /** Comments on changes: a message in a chat, a fixing round in a task. */
+  comment(task: Task, text: string): Promise<boolean>;
 }
 
 export function useStudio(): Studio {
@@ -61,6 +68,10 @@ export function useStudio(): Studio {
   const [events, setEvents] = useState<Record<string, TaskEvent[]>>({});
   const [terminal, setTerminal] = useState<Record<string, string>>({});
   const [streaming, setStreaming] = useState<Record<string, string>>({});
+  const [queues, setQueues] = useState<Record<string, string[]>>({});
+  const queued = useRef(queues);
+  queued.current = queues;
+  const states = useRef(new Map<string, Task['state']>());
   const [error, setError] = useState<string | null>(null);
   const [indexStatus, setIndexStatus] = useState<Record<string, IndexStatus>>({});
   const [latestEvents, setLatestEvents] = useState<Record<string, TaskEvent>>({});
@@ -106,6 +117,13 @@ export function useStudio(): Studio {
         case 'task': {
           const task = event.payload as Task;
           if (task.state === 'chat') setStreaming((prev) => ({ ...prev, [task.id]: '' }));
+          const before = states.current.get(task.id);
+          states.current.set(task.id, task.state);
+          const next = queued.current[task.id]?.[0];
+          if (next !== undefined && task.state === 'chat' && before && before !== 'chat') {
+            setQueues((prev) => ({ ...prev, [task.id]: (prev[task.id] ?? []).slice(1) }));
+            void api.request('chat.send', { taskId: task.id, text: next }).catch((err: Error) => setError(err.message));
+          }
           setTasks((prev) => [task, ...prev.filter((t) => t.id !== task.id)].sort((a, b) => b.createdAt.localeCompare(a.createdAt)));
           break;
         }
@@ -232,7 +250,19 @@ export function useStudio(): Studio {
       await guard(() => api.request('chat.answer', { taskId, id, decision, feedback }));
     },
     async stopChat(taskId) {
+      // Stopping means stop: nothing waiting is sent afterwards.
+      queued.current = { ...queued.current, [taskId]: [] };
+      setQueues((prev) => ({ ...prev, [taskId]: [] }));
       await guard(() => api.request('chat.stop', { taskId }));
+    },
+    queue: selectedId ? (queues[selectedId] ?? []) : [],
+    enqueue: (taskId, text) => setQueues((prev) => ({ ...prev, [taskId]: [...(prev[taskId] ?? []), text] })),
+    dequeue: (taskId, index) => setQueues((prev) => ({ ...prev, [taskId]: (prev[taskId] ?? []).filter((_, i) => i !== index) })),
+    async rewind(taskId, eventId) {
+      await guard(() => api.request('chat.rewind', { taskId, eventId }));
+    },
+    async comment(task, text) {
+      return (await guard(() => (task.mode.intent === 'chat' ? api.request('chat.send', { taskId: task.id, text }) : api.request('tasks.comment', { taskId: task.id, text })))) !== undefined;
     },
     async reviewChat(taskId) {
       await guard(() => api.request('chat.review', { taskId }));

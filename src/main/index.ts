@@ -11,6 +11,7 @@ import { PreviewManager } from './preview';
 import { Exporter } from './exporter';
 import { Documents } from './documents';
 import { Recorder } from './recorder';
+import { Terminals } from './terminal';
 import { DeviceHub } from './devices';
 import { compareBitmaps } from './visual-diff';
 import { nativeImage } from 'electron';
@@ -45,6 +46,7 @@ const exporter = new Exporter(() => appFolder('exports'), () => prototypesRoot);
 const documents = new Documents(() => appFolder('documents'));
 const recorder = new Recorder(() => appFolder('recordings'));
 const deviceHub = new DeviceHub();
+const terminals = new Terminals((event) => mainWindow?.webContents.send('terminal:event', event));
 /** Preview ids the next getDisplayMedia calls may capture, in order. Empty: capture is refused. */
 let captureQueue: string[] = [];
 const previews = new PreviewManager(() => mainWindow, () => [prototypesRoot, exporter.draftsRoot(), documents.root()]);
@@ -285,6 +287,17 @@ function registerIpc(): void {
     return true;
   });
 
+  // The user's own shells. The renderer names a connected repository, never a folder.
+  ipcMain.handle('terminal:create', async (event, repoId: string, cols: number, rows: number) => {
+    trusted(event);
+    const repo = (await core!.request('repos.list', undefined)).find((r) => r.id === String(repoId));
+    if (!repo) throw new Error('unknown_repository');
+    return terminals.create(repo, cols, rows);
+  });
+  ipcMain.handle('terminal:write', (event, id: string, data: string) => (trusted(event), terminals.write(String(id), String(data))));
+  ipcMain.handle('terminal:resize', (event, id: string, cols: number, rows: number) => (trusted(event), terminals.resize(String(id), cols, rows)));
+  ipcMain.handle('terminal:close', (event, id: string) => (trusted(event), terminals.close(String(id))));
+
   // Memory backup: saved where the user chooses; nothing else is written.
   ipcMain.handle('app:exportMemory', async (event) => {
     if (!isTrustedSender(event) || !mainWindow) throw new Error('Untrusted sender');
@@ -363,7 +376,10 @@ function createWindow(): BrowserWindow {
   } else win.once('ready-to-show', () => win.show());
   if (devServerUrl) void win.loadURL(devServerUrl);
   else void win.loadFile(join(import.meta.dirname, '../renderer/index.html'));
+  // A reloaded or closed page can no longer show its shells.
+  win.webContents.on('did-navigate', () => terminals.closeAll());
   win.on('closed', () => {
+    terminals.closeAll();
     if (mainWindow === win) mainWindow = undefined;
   });
   return win;
@@ -419,6 +435,7 @@ app.on('before-quit', (event) => {
 });
 
 app.on('will-quit', () => {
+  terminals.closeAll();
   previews.closeAll();
   core?.stop();
 });

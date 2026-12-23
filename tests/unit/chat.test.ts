@@ -8,7 +8,7 @@ import type { ChatPermission } from '@shared/modes';
 import { Store } from '../../src/core/db';
 import { AgentManager } from '../../src/core/agents/manager';
 import { TaskEngine } from '../../src/core/tasks';
-import { Chats } from '../../src/core/chat';
+import { Chats, plainMentions } from '../../src/core/chat';
 import { createGit } from '../../src/core/git';
 import { agentEnv } from '../../src/core/agents/env';
 import { diffLines, previewEdit } from '../../src/core/edit-preview';
@@ -199,6 +199,60 @@ describe('direct chat', () => {
     chats.recoverAfterRestart();
     expect(store.getTask(chat.id)!.state).toBe('chat');
     expect(of(chat.id, 'edit_answer')).toEqual([{ kind: 'edit_answer', id: 'e1', decision: 'expired' }]);
+  });
+});
+
+describe('checkpoints', () => {
+  const turn = async (id: string, content: string) => {
+    fakes.configure({ claude: { writes: [{ path: 'README.md', content }, { path: 'src/new.ts', content }] } });
+    chats.send(id, content);
+    await until(id, 'chatting');
+    await until(id, 'chat');
+  };
+  const message = (id: string, n: number) => store.listEvents(id).filter((e) => e.data.kind === 'user_message')[n]!.id;
+
+  it('puts files back to before a message, removes files it created, and tells Claude', async () => {
+    await setup({});
+    const chat = await start('accept');
+    await until(chat.id, 'chat');
+    await turn(chat.id, 'bir\n');
+    await turn(chat.id, 'iki\n');
+    expect(chats.rewind(chat.id, message(chat.id, 2)).restored).toHaveLength(2);
+    expect(readFileSync(join(repo, 'README.md'), 'utf8')).toBe('bir\n');
+    chats.rewind(chat.id, message(chat.id, 1));
+    expect(readFileSync(join(repo, 'README.md'), 'utf8')).toBe('# sample\n');
+    expect(existsSync(join(repo, 'src/new.ts'))).toBe(false);
+    expect(git(repo, 'status', '--porcelain')).toBe('');
+    fakes.configure({});
+    chats.send(chat.id, 'devam');
+    await until(chat.id, 'chat');
+    expect(String(fakes.calls().filter((c) => c.kind === 'turn').at(-1)!.text)).toMatch(/undid your earlier edits.*README\.md/s);
+  });
+  it('never touches a file the user changed afterwards', async () => {
+    await setup({});
+    const chat = await start('accept');
+    await until(chat.id, 'chat');
+    await turn(chat.id, 'bir\n');
+    writeFileSync(join(repo, 'README.md'), 'benim\n');
+    const result = chats.rewind(chat.id, message(chat.id, 1));
+    expect(result.skipped.map((p) => p.split('/').pop())).toEqual(['README.md']);
+    expect(readFileSync(join(repo, 'README.md'), 'utf8')).toBe('benim\n');
+    expect(existsSync(join(repo, 'src/new.ts'))).toBe(false);
+  });
+  it('is refused while the chat or a task is working', async () => {
+    await setup(edit);
+    const chat = await start();
+    await until(chat.id, 'chat_waiting');
+    expect(() => chats.rewind(chat.id, 1)).toThrow('task_busy');
+    expect(chats.proposal(chat.id, of(chat.id, 'edit')[0]!.id)).toMatchObject({ before: '', after: 'merhaba\n' });
+    chats.stop(chat.id);
+    await until(chat.id, 'chat');
+    store.updateTask(engine.create({ prompt: 'G', repoIds: chat.repoIds, responseLanguage: 'follow' }).id, { state: 'implementing' });
+    expect(() => chats.rewind(chat.id, 1)).toThrow('repo_busy:G');
+  });
+  it('mentions name files without letting the CLI paste them', () => {
+    const repos = [{ path: repo }];
+    expect(plainMentions('bak @README.md:3-4 ve @package.json, @Injectable a@b.co', repos)).toBe('bak README.md:3-4 ve package.json, @Injectable a@b.co');
   });
 });
 

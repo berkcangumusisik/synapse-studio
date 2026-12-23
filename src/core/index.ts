@@ -121,6 +121,9 @@ const handlers: Handlers = {
   'chat.stop': ({ taskId }) => (chats.stop(taskId), null),
   'chat.answer': ({ taskId, id, decision, feedback }) => (chats.answer(taskId, id, decision, feedback), null),
   'chat.options': ({ taskId, ...patch }) => (chats.setOptions(taskId, patch), null),
+  'chat.proposal': ({ taskId, id }) => chats.proposal(taskId, id),
+  'chat.rewind': ({ taskId, eventId }) => chats.rewind(taskId, Number(eventId)),
+  'tasks.comment': async ({ taskId, text }) => (await ready, await engine.comment(taskId, String(text)), null),
   // Returns at once; the review arrives as an event.
   'chat.review': async ({ taskId }) => {
     await ready;
