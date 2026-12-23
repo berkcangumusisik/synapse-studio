@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react';
 import type { DocumentEntry } from '@shared/preview';
 import { DEVICES } from '@shared/preview';
 import { useI18n } from '../i18n';
+import { Icon } from './Icon';
+import { EmptyState } from './Page';
 import { PreviewPane } from './PreviewPane';
 import { RecorderPanel } from './RecorderPanel';
 
@@ -34,31 +36,36 @@ export function DocumentsView() {
   }, [presenting]);
 
   const doc = docs.find((d) => d.id === selected) ?? null;
+  const open = async () => {
+    setError(null);
+    try {
+      const added = await window.synapse.documents.open();
+      if (added) {
+        setDocs((prev) => [added, ...prev]);
+        setSelected(added.id);
+      }
+    } catch (err) {
+      setError(String(err));
+    }
+  };
+  if (docs.length === 0)
+    return (
+      <EmptyState icon="book" title={t('doc.emptyTitle')} body={t('doc.intro')}>
+        <button type="button" className="button button--primary" onClick={() => void open()}>
+          <Icon name="folderOpened" size={14} />
+          {t('doc.open')}
+        </button>
+        {error && <p className="callout callout--error">{error}</p>}
+      </EmptyState>
+    );
   return (
     <div className={`preview-view ${presenting ? 'preview-view--presenting' : ''}`}>
       <aside className="preview-view__sources" aria-label={t('doc.title')}>
-        <h3 className="panel__heading">{t('doc.title')}</h3>
-        <p className="hint">{t('doc.intro')}</p>
-        <button
-          type="button"
-          className="button"
-          onClick={async () => {
-            setError(null);
-            try {
-              const added = await window.synapse.documents.open();
-              if (added) {
-                setDocs((prev) => [added, ...prev]);
-                setSelected(added.id);
-              }
-            } catch (err) {
-              setError(String(err));
-            }
-          }}
-        >
+        <button type="button" className="button button--block" onClick={() => void open()}>
+          <Icon name="plus" size={14} />
           {t('doc.open')}
         </button>
         {error && <p className="problem">{error}</p>}
-        {docs.length === 0 && <p className="hint">{t('doc.empty')}</p>}
         <ul className="list">
           {docs.map((d) => (
             <li key={d.id}>

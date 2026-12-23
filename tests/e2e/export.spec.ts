@@ -112,7 +112,7 @@ test('offline HTML demo, PNG with crop and redaction, and document preview', asy
 
   await p.getByRole('tab', { name: 'Dışa aktar' }).click();
   await p.getByRole('checkbox', { name: 'Etkinlik ekranı · A' }).check();
-  await p.getByRole('combobox', { name: 'Biçim' }).selectOption('html');
+  await p.getByRole('radio', { name: /HTML/ }).click();
   await p.getByRole('textbox', { name: 'Başlık' }).fill('Demo');
   await p.getByRole('button', { name: 'Son önizlemeyi hazırla' }).click();
   const findings = p.getByRole('region', { name: 'Kişisel veri ve gizli bilgi taraması' });
@@ -131,7 +131,7 @@ test('offline HTML demo, PNG with crop and redaction, and document preview', asy
 
   // PNG of one screen with a crop and a redaction box.
   await p.getByRole('checkbox', { name: 'Etkinlik ekranı · A' }).check();
-  await p.getByRole('combobox', { name: 'Biçim' }).selectOption('png');
+  await p.getByRole('radio', { name: /PNG/ }).click();
   await p.getByRole('button', { name: 'Son önizlemeyi hazırla' }).click();
   const canvas = p.locator('canvas.png-editor');
   await expect(canvas).toBeVisible();

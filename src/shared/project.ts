@@ -68,3 +68,23 @@ export interface ProjectMap {
   packages: { name: string; version: string; dev: boolean; file: string }[];
   graph: { nodes: { id: string; fanIn: number; fanOut: number }[]; edges: [string, string][] };
 }
+
+export interface TextQuery {
+  text: string;
+  matchCase?: boolean;
+  wholeWord?: boolean;
+  regex?: boolean;
+  /** Comma-separated names, folders or globs, e.g. "src, *.ts". */
+  include?: string;
+}
+export interface TextMatch {
+  line: number;
+  text: string;
+}
+export interface TextSearchResult {
+  files: { repoId: string; repo: string; path: string; matches: TextMatch[] }[];
+  /** More matches exist than are shown. */
+  truncated: boolean;
+  /** The regular expression is not valid. */
+  badPattern?: boolean;
+}

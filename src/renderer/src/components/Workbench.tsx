@@ -207,7 +207,7 @@ export function Workbench({ ref, prefs, studio, draft, onDraftChange, onLocaleCh
         <Panel id="center" minSize="30%" className="pane pane--center">
           <Group orientation="vertical">
             <Panel id="main" minSize="30%" className="island">
-              <CenterArea tab={tab} view={view} onTab={selectTab} store={store} editorRef={editor} onAsk={askAbout} onDraftChange={onDraftChange} onUseForTask={() => openSide('chat')} studio={studio} />
+              <CenterArea tab={tab} view={view} onTab={selectTab} store={store} editorRef={editor} onAsk={askAbout} run={run} onDraftChange={onDraftChange} onUseForTask={() => openSide('chat')} studio={studio} />
             </Panel>
             <Separator className="resize-handle resize-handle--horizontal" />
             <Panel

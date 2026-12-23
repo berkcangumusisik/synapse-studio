@@ -31,16 +31,31 @@ test('index, search, memory and workstreams', async () => {
 
   await page.getByRole('tab', { name: 'Proje' }).click();
   await expect(page.getByText(/\d+ dosya, \d+ dosya atlandı/)).toBeVisible();
-  await page.getByRole('searchbox').or(page.getByRole('textbox', { name: 'Repolarda ara' })).fill('Etkinlik listesi');
-  await page.getByRole('button', { name: 'Repolarda ara' }).click();
-  await expect(page.locator('.hit').first()).toContainText('src/EventList.tsx');
-  await page.getByRole('textbox', { name: 'Repolarda ara' }).fill('never-index-me');
-  await page.getByRole('button', { name: 'Repolarda ara' }).click();
+  // Find in files: results while typing, options, no secrets, and a click opens the line.
+  const search = page.getByRole('textbox', { name: 'Repolarda ara' });
+  await search.fill('etkinlik');
+  await expect(page.locator('.search-file', { hasText: 'EventList.tsx' })).toBeVisible();
+  await page.getByRole('textbox', { name: 'Dosyalar: src, *.ts' }).fill('*.tsx');
+  await expect(page.locator('.search-file')).toHaveCount(1);
+  await page.getByRole('textbox', { name: 'Dosyalar: src, *.ts' }).fill('');
+  await expect(page.locator('.search-file mark').first()).toHaveText(/etkinlik/i);
+  await search.fill('never-index-me');
   await expect(page.getByText('Sonuç yok.')).toBeVisible();
+  await search.fill('(');
+  await page.getByRole('button', { name: 'Düzenli ifade' }).click();
+  await expect(page.getByText('Düzenli ifade geçerli değil.')).toBeVisible();
+  await search.fill('export (const|function)');
+  await expect(page.locator('.search-file').first()).toBeVisible();
+  await page.screenshot({ path: join(SHOTS, '07-search-tr.png') });
+  await page.locator('.search-file li button').first().click();
+  await expect(page.locator('.editor-pane .view-lines')).toContainText('export');
+  await page.getByRole('tab', { name: 'Proje' }).click();
 
-  await page.getByRole('button', { name: 'Harita oluştur' }).click();
-  await expect(page.getByTestId('map-counts')).toContainText('sembol');
+  await page.getByRole('tab', { name: 'Harita' }).click();
+  await expect(page.getByTestId('map-counts')).toContainText('Sembol');
+  await page.getByRole('tab', { name: 'Çeviriler' }).click();
   await page.getByRole('button', { name: 'Denetle', exact: true }).click();
+  await page.getByRole('tab', { name: 'Kurallar' }).click();
   await page.getByRole('combobox', { name: 'Repo' }).last().selectOption({ label: repo.split('/').pop()! });
   await page.getByRole('textbox', { name: 'Not' }).fill('Bileşen adları PascalCase olsun.');
   await page.getByRole('button', { name: 'Ekle', exact: true }).click();

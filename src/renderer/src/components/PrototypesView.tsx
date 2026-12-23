@@ -19,7 +19,7 @@ export function PrototypesView({ studio, onUseForTask }: { studio: Studio; onUse
   }, [studio.prototypes, selected]);
 
   return (
-    <div className="prototypes">
+    <div className={`prototypes ${studio.prototypes.length === 0 ? 'prototypes--first' : ''}`}>
       <aside className="preview-view__sources" aria-label={t('proto.sets')}>
         <button type="button" className="button button--primary button--block" onClick={() => setSelected(null)} aria-pressed={selected === null}>
           <Icon name="plus" size={14} />
@@ -62,7 +62,7 @@ function NewSet({ studio, onCreated }: { studio: Studio; onCreated: (id: string)
   const [variants, setVariants] = useState(KEYS.map((key, i) => ({ key, provider: 'claude' as 'claude' | 'codex', model: '', direction: DEFAULT_DIRECTIONS[locale]![i]! })));
   return (
     <form
-      className="card proto-form"
+      className="brief"
       aria-label={t('proto.new')}
       onSubmit={async (e) => {
         e.preventDefault();
@@ -70,89 +70,69 @@ function NewSet({ studio, onCreated }: { studio: Studio; onCreated: (id: string)
         if (created) onCreated(created.id);
       }}
     >
-      <h3>{t('proto.new')}</h3>
-      <p className="hint">{t('proto.intro')}</p>
-      <label className="proto-form__wide">
-        <span>{t('proto.brief')}</span>
-        <textarea className="input proto-form__brief" rows={3} value={brief} onChange={(e) => setBrief(e.target.value)} />
-      </label>
-      <div className="toolbar">
-        <label>
-          <span>{t('preview.device')}</span>
-          <select value={device} onChange={(e) => setDevice(e.target.value)}>
-            {DEVICES.map((d) => (
-              <option key={d.id} value={d.id}>
-                {d.label}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label>
-          <span>{t('preview.locale')}</span>
-          <select value={uiLocale} onChange={(e) => setUiLocale(e.target.value)}>
-            <option value="tr">tr</option>
-            <option value="en">en</option>
-          </select>
-        </label>
-        <label>
-          <span>{t('proto.repo')}</span>
-          <select value={repoId} onChange={(e) => setRepoId(e.target.value)}>
-            <option value="">{t('proto.noRepo')}</option>
-            {studio.repos.map((r) => (
-              <option key={r.id} value={r.id}>
-                {r.name}
-              </option>
-            ))}
-          </select>
-        </label>
+      <h2 className="brief__title">{t('proto.ask')}</h2>
+      <p className="page__body">{t('proto.intro')}</p>
+      <div className="brief__box">
+        <textarea rows={3} value={brief} onChange={(e) => setBrief(e.target.value)} aria-label={t('proto.brief')} placeholder={t('proto.briefPlaceholder')} />
+        <div className="brief__bar">
+          <label title={t('preview.device')}>
+            <span className="sr-only">{t('preview.device')}</span>
+            <Icon name="deviceMobile" size={14} />
+            <select value={device} onChange={(e) => setDevice(e.target.value)}>
+              {DEVICES.map((d) => (
+                <option key={d.id} value={d.id}>
+                  {d.label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label title={t('preview.locale')}>
+            <span className="sr-only">{t('preview.locale')}</span>
+            <Icon name="globe" size={14} />
+            <select value={uiLocale} onChange={(e) => setUiLocale(e.target.value)}>
+              <option value="tr">tr</option>
+              <option value="en">en</option>
+            </select>
+          </label>
+          <label title={t('proto.repo')}>
+            <span className="sr-only">{t('proto.repo')}</span>
+            <Icon name="repo" size={14} />
+            <select value={repoId} onChange={(e) => setRepoId(e.target.value)}>
+              <option value="">{t('proto.noRepo')}</option>
+              {studio.repos.map((r) => (
+                <option key={r.id} value={r.id}>
+                  {r.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <button type="submit" className="button button--primary" disabled={!brief.trim()}>
+            {t('proto.create')}
+          </button>
+        </div>
       </div>
-      <table className="proto-variants">
-        <thead>
-          <tr>
-            <th scope="col">{t('proto.variant')}</th>
-            <th scope="col">{t('proto.provider')}</th>
-            <th scope="col">{t('proto.model')}</th>
-            <th scope="col">{t('proto.direction')}</th>
-          </tr>
-        </thead>
-        <tbody>
-          {variants.map((v, i) => (
-            <tr key={v.key}>
-              <th scope="row">{v.key}</th>
-              <td>
-                <select
-                  aria-label={`${t('proto.provider')} ${v.key}`}
-                  value={v.provider}
-                  onChange={(e) => setVariants((prev) => prev.map((x, j) => (j === i ? { ...x, provider: e.target.value as 'claude' | 'codex' } : x)))}
-                >
+      <div className="brief__variants">
+        {variants.map((v, i) => {
+          const set = (patch: Partial<(typeof variants)[number]>) => setVariants((prev) => prev.map((x, j) => (j === i ? { ...x, ...patch } : x)));
+          return (
+            <fieldset key={v.key} className="brief__variant">
+              <legend className="sr-only">
+                {t('proto.variant')} {v.key}
+              </legend>
+              <div className="brief__who">
+                <span className="proto-card__key">{v.key}</span>
+                <Avatar who={v.provider} size={14} />
+                <select aria-label={`${t('proto.provider')} ${v.key}`} value={v.provider} onChange={(e) => set({ provider: e.target.value as 'claude' | 'codex' })}>
                   <option value="claude">Claude Code</option>
                   <option value="codex">Codex</option>
                 </select>
-              </td>
-              <td>
-                <input
-                  className="input input--small"
-                  aria-label={`${t('proto.model')} ${v.key}`}
-                  placeholder={t('proto.modelDefault')}
-                  value={v.model}
-                  onChange={(e) => setVariants((prev) => prev.map((x, j) => (j === i ? { ...x, model: e.target.value } : x)))}
-                />
-              </td>
-              <td>
-                <input
-                  className="input input--small"
-                  aria-label={`${t('proto.direction')} ${v.key}`}
-                  value={v.direction}
-                  onChange={(e) => setVariants((prev) => prev.map((x, j) => (j === i ? { ...x, direction: e.target.value } : x)))}
-                />
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-      <button type="submit" className="button button--primary" disabled={!brief.trim()}>
-        {t('proto.create')}
-      </button>
+              </div>
+              <textarea rows={2} aria-label={`${t('proto.direction')} ${v.key}`} value={v.direction} onChange={(e) => set({ direction: e.target.value })} />
+              <input aria-label={`${t('proto.model')} ${v.key}`} placeholder={`${t('proto.model')}: ${t('proto.modelDefault')}`} value={v.model} onChange={(e) => set({ model: e.target.value })} />
+            </fieldset>
+          );
+        })}
+      </div>
     </form>
   );
 }

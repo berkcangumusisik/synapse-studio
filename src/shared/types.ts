@@ -31,7 +31,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
 import type { AgentStatus, AgentId, ProviderLimits } from './agents';
 import type { FileContent, FileEntry, SaveResult } from './files';
 import type { EditDecision, Repository, RepoDiff, Task, TaskEvent } from './tasks';
-import type { IndexStatus, L10nReport, Memory, MemoryKind, ProjectMap, SearchHit } from './project';
+import type { IndexStatus, L10nReport, Memory, MemoryKind, ProjectMap, SearchHit, TextQuery, TextSearchResult } from './project';
 import type { DevServerStatus, PrototypeSet, VariantKey } from './preview';
 import type { ExportItem, ExportSection } from './export';
 import type { ChatPermission, DeveloperRole, Preset, TaskMode } from './modes';
@@ -82,6 +82,7 @@ export interface CoreMethods {
   'index.status': { params: undefined; result: IndexStatus[] };
   'index.update': { params: { repoId: string }; result: IndexStatus };
   'index.search': { params: { query: string }; result: SearchHit[] };
+  'search.text': { params: TextQuery; result: TextSearchResult };
   'memory.list': { params: undefined; result: Memory[] };
   'memory.create': { params: { kind: MemoryKind; text: string; repoId?: string | null; pinned?: boolean }; result: Memory };
   'memory.update': { params: { id: string; text?: string; pinned?: boolean }; result: Memory | null };
@@ -129,7 +130,7 @@ export const CORE_METHODS: readonly CoreMethod[] = [
   'prefs.get', 'prefs.set', 'core.info', 'agents.status', 'agents.refresh', 'repos.list', 'repos.update', 'repos.remove',
   'tasks.list', 'tasks.events', 'tasks.create', 'tasks.startPlanning', 'tasks.revise', 'tasks.planOnly', 'tasks.approve',
   'tasks.cancel', 'tasks.acceptFindings', 'tasks.diff', 'tasks.resume', 'tasks.choosePlan',
-  'chat.start', 'chat.send', 'chat.stop', 'chat.answer', 'chat.options', 'chat.review', 'chat.proposal', 'chat.rewind', 'tasks.comment', 'index.status', 'index.update', 'index.search',
+  'chat.start', 'chat.send', 'chat.stop', 'chat.answer', 'chat.options', 'chat.review', 'chat.proposal', 'chat.rewind', 'tasks.comment', 'index.status', 'index.update', 'index.search', 'search.text',
   'memory.list', 'memory.create', 'memory.update', 'memory.confirm', 'memory.delete', 'servers.list', 'servers.start',
   'servers.stop', 'locales.detect', 'l10n.audit', 'project.map', 'files.list', 'files.read', 'files.write', 'files.paths', 'prototypes.list', 'prototypes.create', 'prototypes.generate', 'prototypes.regenerate',
   'prototypes.combine', 'prototypes.note', 'prototypes.choose', 'prototypes.stop', 'prototypes.delete', 'prototypes.entry',

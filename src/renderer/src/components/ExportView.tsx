@@ -4,6 +4,8 @@ import type { MessageKey } from '@shared/i18n';
 import { LOCALE_NAMES, formatNumber } from '@shared/i18n';
 import { useI18n } from '../i18n';
 import type { Studio } from '../studio';
+import { Icon } from './Icon';
+import { EmptyState } from './Page';
 import { PreviewPane } from './PreviewPane';
 
 const SECTIONS = ['task-plan', 'task-review', 'task-tests', 'task-files'] as const;
@@ -129,72 +131,91 @@ export function ExportView({ studio }: { studio: Studio }) {
     );
   }
 
-  return (
-    <div className="export">
-      <section className="card">
-        <h3>{t('exp.title')}</h3>
-        <p className="hint">{t('exp.intro')}</p>
+  if (variants.length === 0 && tasks.length === 0)
+    return (
+      <EmptyState icon="export" title={t('exp.emptyTitle')} body={t('exp.emptyBody')}>
         {saved && <p className="callout callout--ok">{t('exp.saved', { path: saved })}</p>}
-      </section>
-      <section className="card" aria-labelledby="exp-screens">
-        <h3 id="exp-screens">{t('exp.screens')}</h3>
-        {variants.length === 0 && <p className="hint">{t('exp.noItems')}</p>}
-        {variants.map(({ set, v }) => {
-          const item: ExportItem = { kind: 'variant', setId: set.id, key: v.key };
-          return (
-            <label key={itemKey(item)} className="check-row">
-              <input type="checkbox" checked={isOn(item)} onChange={() => toggle(item)} />
-              {set.brief} · {v.key}
-            </label>
-          );
-        })}
-      </section>
-      <section className="card" aria-labelledby="exp-reports">
-        <h3 id="exp-reports">{t('exp.reports')}</h3>
-        {tasks.length === 0 && <p className="hint">{t('exp.noItems')}</p>}
-        {tasks.map((task) => (
-          <fieldset key={task.id} className="check-group">
-            <legend>{task.title}</legend>
-            {SECTIONS.map((kind) => {
-              const item = { kind, taskId: task.id } as ExportItem;
-              return (
-                <label key={kind} className="check-row">
-                  <input type="checkbox" checked={isOn(item)} onChange={() => toggle(item)} />
-                  {t(`exp.section.${kind}` as MessageKey)}
-                </label>
-              );
-            })}
-          </fieldset>
-        ))}
-      </section>
-      <section className="card">
-        <div className="toolbar">
-          <label>
-            <span>{t('exp.format')}</span>
-            <select value={format} onChange={(e) => setFormat(e.target.value as ExportFormat)}>
-              <option value="pdf">{t('exp.format.pdf')}</option>
-              <option value="html">{t('exp.format.html')}</option>
-              <option value="png" disabled={!pngAllowed}>
-                {t('exp.format.png')}
-              </option>
-            </select>
-          </label>
-          <label>
-            <span>{t('exp.language')}</span>
-            <select value={exportLocale} onChange={(e) => setExportLocale(e.target.value as 'tr' | 'en')}>
-              <option value="tr">{LOCALE_NAMES.tr}</option>
-              <option value="en">{LOCALE_NAMES.en}</option>
-            </select>
-          </label>
-          <label className="toolbar__grow">
-            <span>{t('exp.titleLabel')}</span>
-            <input className="input" value={title} onChange={(e) => setTitle(e.target.value)} />
-          </label>
+      </EmptyState>
+    );
+
+  return (
+    <div className="exp">
+      <div className="exp__content">
+        <header className="page__head">
+          <div>
+            <h2 className="page__title">{t('exp.pick')}</h2>
+            <p className="page__body">{t('exp.intro')}</p>
+          </div>
+        </header>
+        {saved && <p className="callout callout--ok">{t('exp.saved', { path: saved })}</p>}
+        {variants.length > 0 && (
+          <section aria-labelledby="exp-screens">
+            <h3 id="exp-screens" className="page__section">
+              {t('exp.screens')}
+            </h3>
+            <div className="exp__screens">
+              {variants.map(({ set, v }) => {
+                const item: ExportItem = { kind: 'variant', setId: set.id, key: v.key };
+                return (
+                  <label key={itemKey(item)} className="pick">
+                    <input type="checkbox" checked={isOn(item)} onChange={() => toggle(item)} aria-label={`${set.brief} · ${v.key}`} />
+                    <span className="proto-card__key">{v.key}</span>
+                    <span className="pick__name">{set.brief}</span>
+                    <Icon name="check" size={14} className="pick__check" />
+                  </label>
+                );
+              })}
+            </div>
+          </section>
+        )}
+        {tasks.length > 0 && (
+          <section aria-labelledby="exp-reports">
+            <h3 id="exp-reports" className="page__section">
+              {t('exp.reports')}
+            </h3>
+            {tasks.map((task) => (
+              <fieldset key={task.id} className="exp__task">
+                <legend>{task.title}</legend>
+                {SECTIONS.map((kind) => {
+                  const item = { kind, taskId: task.id } as ExportItem;
+                  return (
+                    <label key={kind} className="pick pick--small">
+                      <input type="checkbox" checked={isOn(item)} onChange={() => toggle(item)} />
+                      {t(`exp.section.${kind}` as MessageKey)}
+                      <Icon name="check" size={13} className="pick__check" />
+                    </label>
+                  );
+                })}
+              </fieldset>
+            ))}
+          </section>
+        )}
+      </div>
+      <aside className="exp__side" aria-label={t('exp.title')}>
+        <label className="field">
+          <span>{t('exp.titleLabel')}</span>
+          <input className="input" value={title} onChange={(e) => setTitle(e.target.value)} />
+        </label>
+        <div className="field" role="radiogroup" aria-label={t('exp.format')}>
+          <span>{t('exp.format')}</span>
+          {(['pdf', 'html', 'png'] as const).map((f) => (
+            <button key={f} type="button" role="radio" aria-checked={format === f} disabled={f === 'png' && !pngAllowed} className="format" onClick={() => setFormat(f)}>
+              <strong>{f.toUpperCase()}</strong>
+              <span>{t(`exp.formatHint.${f}`)}</span>
+            </button>
+          ))}
         </div>
+        <label className="field">
+          <span>{t('exp.language')}</span>
+          <select value={exportLocale} onChange={(e) => setExportLocale(e.target.value as 'tr' | 'en')}>
+            <option value="tr">{LOCALE_NAMES.tr}</option>
+            <option value="en">{LOCALE_NAMES.en}</option>
+          </select>
+        </label>
         <p className="hint">{t('exp.languageHint')}</p>
         <button
           type="button"
-          className="button button--primary"
+          className="button button--primary exp__go"
           disabled={selected.length === 0 || !title.trim() || busy}
           onClick={() =>
             run(async () => {
@@ -207,8 +228,9 @@ export function ExportView({ studio }: { studio: Studio }) {
         >
           {t('exp.prepare')}
         </button>
+        <p className="hint">{t('exp.selected', { count: selected.length })}</p>
         {error && <p className="callout callout--error">{error}</p>}
-      </section>
+      </aside>
     </div>
   );
 }

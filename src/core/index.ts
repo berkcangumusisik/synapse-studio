@@ -15,6 +15,7 @@ import type { ExportItem, ExportSection } from '@shared/export';
 import { ProjectIndex, SECRET_PATTERN } from './project-index';
 import { listDir, readText, writeText } from './files';
 import { MemoryStore } from './memory';
+import { searchText } from './text-search';
 
 const dbPath = process.env.SYNAPSE_DB_PATH;
 if (!dbPath) throw new Error('SYNAPSE_DB_PATH is required');
@@ -137,6 +138,7 @@ const handlers: Handlers = {
     return projectIndex.update(repo);
   },
   'index.search': ({ query }) => projectIndex.search(query, store.listRepositories(), 30),
+  'search.text': (query) => searchText(git, store.listRepositories(), query),
   'memory.list': () => memory.list(),
   'memory.create': (input) => notifyMemory(memory.create(input)),
   'memory.update': ({ id, ...patch }) => notifyMemory(memory.update(id, patch) ?? null),

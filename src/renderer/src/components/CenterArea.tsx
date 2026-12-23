@@ -1,5 +1,6 @@
 import { useState, type RefObject } from 'react';
 import type { MessageKey } from '@shared/i18n';
+import type { MenuCommand } from '@shared/types';
 import { useI18n } from '../i18n';
 import type { Studio } from '../studio';
 import { DiffView } from './DiffView';
@@ -9,7 +10,9 @@ import { PrototypesView } from './PrototypesView';
 import { ExportView } from './ExportView';
 import { DocumentsView } from './DocumentsView';
 import { OfficeView } from './OfficeView';
-import { Logo, Icon, type IconName } from './Icon';
+import { Icon, type IconName } from './Icon';
+import { HomeView } from './HomeView';
+import { ErrorBoundary } from './ErrorBoundary';
 import type { EditorStore, OpenFile } from '../editor';
 import { EditorTabs } from './EditorTabs';
 import { EditorPane, type EditorHandle, type Lines } from './EditorPane';
@@ -36,16 +39,23 @@ interface Props {
   store: EditorStore;
   editorRef: RefObject<EditorHandle | null>;
   onAsk: (text: string, lines: Lines) => Promise<boolean>;
+  run: (command: MenuCommand) => void;
   onDraftChange: (draft: string) => void;
   onUseForTask: () => void;
   studio: Studio;
 }
 
-export function CenterArea({ tab: active, view: lastView, onTab, store, editorRef, onAsk, onDraftChange, onUseForTask, studio }: Props) {
+export function CenterArea({ tab: active, view: lastView, onTab, store, editorRef, onAsk, run, onDraftChange, onUseForTask, studio }: Props) {
   const { t } = useI18n();
   const view = VIEWS.find((v) => v.id === lastView)!;
   const file = store.activeTab;
   const repoName = file ? studio.repos.find((r) => r.id === file.repoId)?.name : undefined;
+  // Without a task there are no changes to show; the same place is the start screen.
+  const home = lastView === 'diff' && !studio.selectedTask;
+  const openInEditor = (file: OpenFile) => {
+    store.open(file);
+    onTab('file');
+  };
   const proposal = usePendingEdit(studio);
   const [later, setLater] = useState<string | null>(null);
   const review = proposal && proposal.id !== later && (active === 'file' || active === 'diff') ? proposal : null;
@@ -60,8 +70,8 @@ export function CenterArea({ tab: active, view: lastView, onTab, store, editorRe
         }}
       >
         <button type="button" className={`etab etab--view ${active === 'file' ? '' : 'etab--active'}`} onClick={() => onTab(lastView)}>
-          <Icon name={view.icon} size={14} />
-          <span className="etab__name">{t(view.label)}</span>
+          <Icon name={home ? 'explorer' : view.icon} size={14} />
+          <span className="etab__name">{t(home ? 'home.title' : view.label)}</span>
         </button>
       </EditorTabs>
       {active === 'file' && file && (
@@ -75,6 +85,7 @@ export function CenterArea({ tab: active, view: lastView, onTab, store, editorRe
         </div>
       )}
       <div role="tabpanel" id="editor-panel" aria-labelledby={active === 'file' ? undefined : `tab-${active}`} aria-label={active === 'file' ? file?.path : undefined} className="center__content">
+        <ErrorBoundary title={t('crash.title')} retry={t('crash.retry')} resetKey={active}>
         {review && (
           <ReviewPane
             key={review.id}
@@ -91,34 +102,17 @@ export function CenterArea({ tab: active, view: lastView, onTab, store, editorRe
           (studio.selectedTask ? (
             <DiffView task={studio.selectedTask} studio={studio} />
           ) : (
-            <div className="welcome">
-              <Logo size={56} />
-              <h2 className="welcome__title">{t('app.name')}</h2>
-              <ul className="welcome__tips">
-                <li>
-                  <span>{t('welcome.quickOpen')}</span>
-                  <kbd>⌘P</kbd>
-                </li>
-                <li>
-                  <span>{t('welcome.palette')}</span>
-                  <kbd>⇧⌘P</kbd>
-                </li>
-                <li>
-                  <span>{t('welcome.chat')}</span>
-                  <kbd>⌘L</kbd>
-                </li>
-                <li>
-                  <span>{t('welcome.slash')}</span>
-                  <kbd>/</kbd>
-                </li>
-                <li>
-                  <span>{t('welcome.send')}</span>
-                  <kbd>↩</kbd>
-                </li>
-              </ul>
-            </div>
+            <HomeView
+              studio={studio}
+              store={store}
+              run={run}
+              onOpenFile={(key) => {
+                store.activate(key);
+                onTab('file');
+              }}
+            />
           ))}
-        {active === 'project' && <ProjectView studio={studio} />}
+        {active === 'project' && <ProjectView studio={studio} onOpenFile={openInEditor} />}
         {active === 'preview' && <PreviewView studio={studio} />}
         {active === 'export' && <ExportView studio={studio} />}
         {active === 'documents' && <DocumentsView />}
@@ -132,6 +126,7 @@ export function CenterArea({ tab: active, view: lastView, onTab, store, editorRe
             }}
           />
         )}
+        </ErrorBoundary>
       </div>
     </section>
   );
