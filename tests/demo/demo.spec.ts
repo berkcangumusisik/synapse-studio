@@ -147,17 +147,40 @@ test('README demo', async () => {
 
   // A direct chat with one developer: the edit waits for permission.
   fakes.configure({ ...config, claude: { ...config.claude, doneText: 'Renamed `T` to `E`. Nothing else changed:\n\n- same behaviour\n- same tests', writes: [{ path: 'src/filter.ts', content: filter.replace('<T extends', '<E extends').replaceAll('T[]', 'E[]') }] } });
-  await p.getByRole('button', { name: 'New chat' }).click();
-  await p.getByRole('radio', { name: 'Chat' }).click();
-  await p.getByRole('combobox', { name: 'Who you are talking to' }).selectOption('backend');
-  await p.getByRole('textbox', { name: 'Message' }).pressSequentially('Rename the generic T to E in filter.ts', { delay: 25 });
+  const send = (command: string) => app.evaluate(({ BrowserWindow }, c) => BrowserWindow.getAllWindows()[0]!.webContents.send('menu:command', c), command);
+  await send('quick-open');
+  await pause(400);
+  await p.keyboard.type('filter', { delay: 60 });
+  await expect(p.locator('.palette__option', { hasText: 'src' }).first()).toBeVisible();
+  await pause(700);
+  await p.locator('.palette__option', { hasText: /^filter\.ts/ }).click();
+  await expect(p.locator('.view-lines')).toContainText('filterEvents');
+  await pause(900);
+  // Select the function and ask for a change, as in Cursor.
+  await p.locator('.view-line', { hasText: 'export function' }).click({ position: { x: 4, y: 8 } });
+  await p.keyboard.press('Shift+ArrowDown');
+  await p.keyboard.press('Shift+ArrowDown');
+  await pause(500);
+  await send('inline-edit');
+  await p.getByRole('textbox', { name: 'What should change in this code?' }).pressSequentially('Rename the generic T to E', { delay: 35 });
+  await pause(500);
+  await shot(app, p, 'ask');
   await p.keyboard.press('Enter');
-  await expect(p.getByRole('button', { name: 'Yes', exact: true })).toBeVisible();
-  await pause(1800);
+  const review = p.getByRole('region', { name: /^Proposed change/ });
+  await expect(review.locator('.view-lines').last()).toContainText('filterEvents');
+  await pause(1900);
   await shot(app, p, 'chat');
-  await p.getByRole('button', { name: 'Yes', exact: true }).click();
+  await review.getByRole('button', { name: 'Accept' }).click();
   await expect(p.getByText('same behaviour')).toBeVisible();
   await pause(1200);
+
+  // The user's own shell.
+  await p.getByRole('button', { name: 'Show terminal' }).click();
+  await expect(p.getByTestId('shell').locator('.xterm-rows')).toContainText('$');
+  await p.keyboard.type('git status --short\n', { delay: 40 });
+  await pause(1500);
+  await shot(app, p, 'terminal');
+  await p.getByRole('button', { name: 'Hide terminal' }).click();
 
   // Preview the dev server on a phone, two locales side by side.
   await p.getByRole('tab', { name: 'Preview' }).click();

@@ -28,6 +28,15 @@ kanıtı gösterir. Her şey kendi bilgisayarınızda, zaten kullandığınız r
 
 ## Özellikler
 
+**Kod yazma**
+- VS Code'un kendi editörü (Monaco): Dark+ ve Light+ renkleri, sekmeler, arama, çoklu imleç ve minimap. Kaydedilmemiş
+  metin yeniden başlatmada kaybolmaz, kaydetme diskteki daha yeni değişikliklerin üzerine yazmaz.
+- `⌘P` dosyaya gider, `⇧⌘P` komutları açar, `⌘J` reponuzda gerçek bir terminal açar.
+- Kodu seçip `⌘K` ile değiştirtin ya da `⌘L` ile hakkında konuşun. Önerilen düzenleme editörde yan yana açılır, kabul
+  eder ya da reddedersiniz.
+- Herhangi bir mesajdan öncesine dönün: Claude'un değiştirdiği dosyalar geri alınır, sonradan sizin değiştirdikleriniz kalır.
+- Değişen satırlara yorum yazıp hepsini birden gönderin. Dosyalar için `@` yazın; Claude çalışırken yazdıklarınız sıraya girer.
+
 **Ajanlarla çalışma**
 - Claude Code'daki gibi tek bir geliştiriciyle doğrudan sohbet: her düzenleme diff'iyle gösterilir ve onayınızı bekler.
   Sohbeti düzenlemeleri kabul eden moda ya da salt okunur plan moduna alabilir, sonucu Codex'e review ettirebilirsiniz.
@@ -64,8 +73,10 @@ kanıtı gösterir. Her şey kendi bilgisayarınızda, zaten kullandığınız r
 | Plan onayı | Değişiklikler |
 |---|---|
 | ![Plan](docs/screenshots/plan.png) | ![Değişiklikler](docs/screenshots/changes.png) |
-| **Doğrudan sohbet** | **Ofis** |
-| ![Sohbet](docs/screenshots/chat.png) | ![Ofis](docs/screenshots/office.png) |
+| **Seçili kodu değiştirtme** | **Editörde inceleme** |
+| ![İstek](docs/screenshots/ask.png) | ![İnceleme](docs/screenshots/chat.png) |
+| **Terminal** | **Ofis** |
+| ![Terminal](docs/screenshots/terminal.png) | ![Ofis](docs/screenshots/office.png) |
 | **Önizleme** | **Prototipler** |
 | ![Önizleme](docs/screenshots/preview.png) | ![Prototipler](docs/screenshots/prototypes.png) |
 | **Proje** | **Editör** |
@@ -80,7 +91,8 @@ kanıtı gösterir. Her şey kendi bilgisayarınızda, zaten kullandığınız r
 - **Ücretli kullanım yok.** Ajanlar yalnızca dahil olan aboneliklerle çalışır (claude.ai girişi, ChatGPT girişi).
   API anahtarları ve bulut sağlayıcılar reddedilir; limitin %95'inde ya da ek ücret/kredi bildirildiğinde ajan durur.
 - **Sınırlı ajanlar.** Yazma yalnızca seçili repolarda serbesttir (`.git` ve `.env` hariç), ajanların shell
-  komutları engellenir ve repo ayar dosyaları hook ekleyemez.
+  komutları engellenir ve repo ayar dosyaları hook ekleyemez. Terminal sizin
+  kendi kabuğunuzdur, ajanlar ona erişemez.
 
 ## Hızlı başlangıç
 
@@ -96,7 +108,7 @@ npm run dev
 ```
 
 İlk açılışta dili seçin, bir repo bağlayın ve sohbet panelinde bir görev tarif edin.
-`⌘K` komut paletini açar, `⌘L` sohbete gider, `/` mod seçer.
+`⌘P` dosyaya gider, `⇧⌘P` komutları açar, `⌘K` seçimi düzenletir, `⌘L` sohbete gider, `/` mod seçer.
 
 Kurulum paketi için: `npm run package` (kendi imzalama kimliğinizi eklemezseniz imzasızdır).
 

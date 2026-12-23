@@ -28,6 +28,15 @@ Everything runs on your machine with the official CLIs you already use, on your 
 
 ## Features
 
+**Write code**
+- VS Code's own editor (Monaco) with Dark+ and Light+ colours, tabs, find, multiple cursors and a minimap. Unsaved text
+  survives a restart, and saving never overwrites newer changes on disk.
+- `⌘P` goes to a file, `⇧⌘P` opens the commands, `⌘J` opens a real terminal in your repository.
+- Select code and press `⌘K` to have it changed, or `⌘L` to talk about it. The proposed edit opens in the editor, side by
+  side, with accept and reject.
+- Go back to before any chat message: files Claude changed are put back, files you changed since are left alone.
+- Comment on changed lines and send all comments at once. Type `@` for files; messages sent while Claude works wait in line.
+
 **Work with agents**
 - Chat with one developer directly, as in Claude Code: every edit shows its diff and waits for your yes. Switch the chat
   to accept edits or to read-only plan mode, and ask Codex to review the result.
@@ -65,8 +74,10 @@ Everything runs on your machine with the official CLIs you already use, on your 
 | Plan approval | Changes |
 |---|---|
 | ![Plan](docs/screenshots/plan.png) | ![Changes](docs/screenshots/changes.png) |
-| **Direct chat** | **Office** |
-| ![Chat](docs/screenshots/chat.png) | ![Office](docs/screenshots/office.png) |
+| **Change selected code** | **Review in the editor** |
+| ![Ask](docs/screenshots/ask.png) | ![Review](docs/screenshots/chat.png) |
+| **Terminal** | **Office** |
+| ![Terminal](docs/screenshots/terminal.png) | ![Office](docs/screenshots/office.png) |
 | **Preview** | **Prototypes** |
 | ![Preview](docs/screenshots/preview.png) | ![Prototypes](docs/screenshots/prototypes.png) |
 | **Project** | **Editor** |
@@ -81,7 +92,8 @@ Everything runs on your machine with the official CLIs you already use, on your 
 - **No paid usage.** Agents run only on included subscriptions (claude.ai sign-in, ChatGPT sign-in). API keys and
   cloud providers are refused; an agent stops at 95% of a limit or when overage or credits are reported.
 - **Scoped agents.** Writes are allowed only inside the selected repositories (never `.git` or `.env`), shell
-  commands from agents are blocked, and repository settings files cannot add hooks.
+  commands from agents are blocked, and repository settings files cannot add hooks. The terminal is your own shell;
+  agents cannot reach it.
 
 ## Quick start
 
@@ -97,7 +109,7 @@ npm run dev
 ```
 
 On first launch pick a language, connect a repository and describe a task in the chat panel.
-`⌘K` opens the command palette, `⌘L` jumps to chat, `/` picks a mode.
+`⌘P` goes to a file, `⇧⌘P` opens the commands, `⌘K` edits the selection, `⌘L` jumps to chat, `/` picks a mode.
 
 To build installers: `npm run package` (unsigned unless you add your own signing identity).
 

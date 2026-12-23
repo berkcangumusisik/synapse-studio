@@ -78,6 +78,17 @@ test('chat with a developer and decide on each edit', async () => {
   await box.press('Enter');
   await expect(p.getByText('Bitti.')).toHaveCount(3);
   expect(readFileSync(join(repo, 'src/a.ts'), 'utf8')).toBe('export const a = 2;\n');
+  // Scrolling up stops following; the place is kept.
+  await p.setViewportSize({ width: 1200, height: 640 });
+  await p.locator('.chat__scroll').hover();
+  await p.mouse.wheel(0, -4000);
+  await expect(p.getByText('a dosyasını ekle').last()).toBeInViewport();
+  await p.getByRole('tab', { name: /^Ajanlar/ }).click();
+  await p.getByRole('tab', { name: 'Sohbet' }).click();
+  await expect(p.getByText('a dosyasını ekle').last()).toBeInViewport();
+  await p.locator('.chat__scroll').hover();
+  await p.mouse.wheel(0, 9000);
+  await expect(p.getByText('Bitti.').last()).toBeInViewport();
   // Leaving and returning to the chat keeps the latest message in view.
   await p.getByRole('tab', { name: /^Ajanlar/ }).click();
   await p.getByRole('tab', { name: 'Sohbet' }).click();

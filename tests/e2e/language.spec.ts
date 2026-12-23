@@ -129,6 +129,8 @@ test('approved task runs implement → review → tests and shows evidence, diff
   await expect(page.getByRole('button', { name: 'Kaydet' })).toHaveCount(0);
   await page.getByRole('button', { name: 'Uygulamayı onayla' }).click();
   await expect(page.getByText(/synapse\/etkinlik-listesine-filtre-ekle-.* branch'indeki değişiklikler/)).toBeVisible({ timeout: 20000 });
+  // The transcript followed the whole run.
+  await expect(page.locator('.timeline__list > li').last()).toBeInViewport();
   await expect(page.getByRole('region', { name: 'Codex review · 1. tur' })).toContainText('İsim Türkçe');
   await expect(page.getByRole('region', { name: 'Testler: ' + repo.split('/').pop() })).toContainText('Geçti');
   await expect(page.getByTestId('limits-codex')).toContainText('Kısa dönem');

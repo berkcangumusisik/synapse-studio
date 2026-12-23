@@ -72,15 +72,21 @@ export function Timeline({ task, events, studio, onOpenFile }: { task: Task; eve
     const scroller = end.current?.closest('.chat__scroll');
     if (!scroller) return;
     // Hiding the panel resets its scroll position. Only scrolling at an unchanged size is the reader's.
+    let touched = -Infinity;
+    const onInput = (e: Event) => {
+      if (!(e instanceof PointerEvent) || e.buttons) touched = performance.now();
+    };
+    const inputs = ['wheel', 'touchmove', 'pointerdown', 'pointermove', 'keydown'] as const;
+    for (const type of inputs) scroller.addEventListener(type, onInput, { passive: true });
     let height = scroller.clientHeight;
     let top = scroller.scrollTop;
     const onScroll = () => {
       if (scroller.clientHeight !== height || height === 0) return;
       const up = scroller.scrollTop < top;
       top = scroller.scrollTop;
-      // Content may have grown since this event was queued, so only moving up means "stop following".
+      // Content that shrinks or grows also moves the view, so only the reader's own hand means "stop following".
       if (scroller.scrollHeight - top - height < 48) atBottom.current = true;
-      else if (up) atBottom.current = false;
+      else if (up && performance.now() - touched < 1000) atBottom.current = false;
     };
     scroller.addEventListener('scroll', onScroll, { passive: true });
     // Stay at the end when the panel is shown again or its content grows after rendering.
@@ -95,6 +101,7 @@ export function Timeline({ task, events, studio, onOpenFile }: { task: Task; eve
     if (scroller.firstElementChild) observer.observe(scroller.firstElementChild);
     return () => {
       scroller.removeEventListener('scroll', onScroll);
+      for (const type of inputs) scroller.removeEventListener(type, onInput);
       observer.disconnect();
     };
   }, []);
