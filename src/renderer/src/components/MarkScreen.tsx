@@ -50,7 +50,7 @@ export function MarkScreen({ picture, onSend, onClose }: { picture: string; onSe
   useEffect(() => {
     // Esc leaves marking; it must not stop a chat that is answering meanwhile.
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return;
+      if (e.key !== 'Escape' || document.querySelector('dialog[open]')) return; // a dialog on top closes first
       e.preventDefault();
       e.stopPropagation();
       onClose();

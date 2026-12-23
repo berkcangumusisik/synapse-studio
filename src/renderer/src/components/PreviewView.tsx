@@ -14,6 +14,7 @@ import type { OpenFile } from '../editor';
 import { AppErrorsPanel, fixMessage } from './AppErrorsPanel';
 import { MarkScreen, type MarkedScreen } from './MarkScreen';
 import { savedRole } from './Composer';
+import { coverPreviews } from '../previews';
 import { Icon } from './Icon';
 import type { DeviceInfo } from '@shared/recording';
 
@@ -68,8 +69,8 @@ export function PreviewView({ studio, onRunInTerminal, onOpenFile, onShowChat }:
   const [marking, setMarking] = useState<{ picture: string; where: string; pane: string | null } | null>(null);
   useEffect(() => {
     // The native preview is drawn above the page; the frozen picture takes its place while marking.
-    void window.synapse.preview.hidden(marking !== null);
-    return () => void window.synapse.preview.hidden(false);
+    coverPreviews('mark', marking !== null);
+    return () => coverPreviews('mark', false);
   }, [marking]);
   const closeMark = useCallback(() => setMarking(null), []);
   const sendMark = async (text: string, { image, region }: MarkedScreen): Promise<boolean> => {

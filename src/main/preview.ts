@@ -80,11 +80,15 @@ export class PreviewManager {
       // A renderer must exist before DevTools emulation commands are accepted.
       await view.webContents.loadURL('about:blank').catch(() => undefined);
     }
+    // Each wait below can outlive the preview: a closed view has no page to work on.
+    const closed = () => this.entries.get(id) !== entry;
+    if (closed()) return;
     entry.spec = spec;
     entry.view.setVisible(!this.hidden && entry.box !== null);
     await this.applyEmulation(entry);
+    if (closed()) return;
     await entry.view.webContents.loadURL(spec.url).catch(() => undefined);
-    this.layout(entry);
+    if (!closed()) this.layout(entry);
   }
 
   /** Locale and theme are applied through DevTools Protocol; a locale change needs a reload to take effect. */
@@ -95,6 +99,7 @@ export class PreviewManager {
     if (urlChanged && !isAllowedPreviewUrl(spec.url, this.prototypesRoot())) throw new Error('url_not_allowed');
     entry.spec = spec;
     await this.applyEmulation(entry);
+    if (this.entries.get(id) !== entry) return;
     this.layout(entry);
     if (urlChanged) await entry.view.webContents.loadURL(spec.url).catch(() => undefined);
     else if (reload) entry.view.webContents.reload();

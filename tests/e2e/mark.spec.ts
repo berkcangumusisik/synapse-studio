@@ -31,7 +31,7 @@ test('mark a place on the page and have it changed', async () => {
   await expect(p.getByText(/Çalışıyor · http/)).toBeVisible({ timeout: 20_000 });
   const page = () => app.evaluate(async () => {
     const previews = (globalThis as unknown as { __synapsePreviews: { webContents(id: string): Electron.WebContents | undefined } }).__synapsePreviews;
-    return previews.webContents('preview-0')!.executeJavaScript('document.querySelector("button")?.textContent ?? ""') as Promise<string>;
+    return ((await previews.webContents('preview-0')?.executeJavaScript('document.querySelector("button")?.textContent ?? ""')) ?? '') as string; // not open yet: try again
   });
   await expect.poll(page).toBe('Satın al');
 
@@ -42,6 +42,29 @@ test('mark a place on the page and have it changed', async () => {
   await expect(mark.getByRole('img')).toBeVisible();
   await p.keyboard.press('Escape');
   await expect(mark).toHaveCount(0);
+
+  // A preview closed while it is still opening ends quietly.
+  await app.evaluate(async () => {
+    const previews = (globalThis as unknown as { __synapsePreviews: { open(id: string, spec: object): Promise<void>; close(id: string): void } }).__synapsePreviews;
+    const opening = previews.open('closed-early', { url: 'http://127.0.0.1:1/', device: 'iphone-15', landscape: false, locale: 'tr', colorScheme: 'light' });
+    previews.close('closed-early');
+    await opening;
+  });
+
+  // A dialog on top of the marking: Esc closes only the dialog, and the live page stays behind the picture.
+  const live = () => app.evaluate(() => (globalThis as unknown as { __synapsePreviews: { bounds(id: string): { visible: boolean } } }).__synapsePreviews.bounds('preview-0').visible);
+  await expect.poll(live).toBe(true);
+  await open.click();
+  await expect.poll(live).toBe(false);
+  await p.getByRole('button', { name: 'Ayarlar' }).click();
+  await expect(p.getByRole('dialog')).toBeVisible();
+  await p.keyboard.press('Escape');
+  await expect(p.getByRole('dialog')).toHaveCount(0);
+  await expect(mark).toBeVisible();
+  await p.waitForTimeout(300);
+  expect(await live()).toBe(false);
+  await p.keyboard.press('Escape');
+  await expect.poll(live).toBe(true);
 
   await open.click();
   const box = (await p.getByTestId('mark-picture').boundingBox())!;

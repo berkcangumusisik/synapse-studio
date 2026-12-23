@@ -1,4 +1,5 @@
-import { useEffect, useRef, type ReactNode } from 'react';
+import { useEffect, useId, useRef, type ReactNode } from 'react';
+import { coverPreviews } from '../previews';
 
 /** Native modal <dialog>: built-in focus containment, Escape to close and inert background. */
 export function Dialog({
@@ -15,14 +16,16 @@ export function Dialog({
   children: ReactNode;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
+  const id = useId();
   useEffect(() => {
     const dialog = ref.current;
     if (!dialog) return;
     if (open && !dialog.open) dialog.showModal();
     if (!open && dialog.open) dialog.close();
     // Native preview views are drawn above the page; hide them while a dialog is open.
-    void window.synapse.preview.hidden(open);
-  }, [open]);
+    coverPreviews(id, open);
+    return () => coverPreviews(id, false);
+  }, [open, id]);
   return (
     <dialog
       ref={ref}
