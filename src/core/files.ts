@@ -13,6 +13,9 @@ const MAX_BYTES = 512 * 1024;
 
 const sha = (data: Buffer | string) => createHash('sha256').update(data).digest('hex');
 
+/** Text an editor would silently change on save: a byte order mark, or more than one kind of line ending. */
+export const normalizes = (text: string): boolean => text.startsWith('\uFEFF') || (/\r\n/.test(text) && /(^|[^\r])\n/.test(text)) || /\r(?!\n)/.test(text);
+
 async function inside(root: string, rel: string): Promise<string> {
   if (rel.includes('\0') || rel.startsWith('/') || rel.split(/[\\/]/).includes('..')) throw new Error('outside_repository');
   const realRoot = await realpath(root);
@@ -38,6 +41,9 @@ export async function listDir(root: string, rel: string): Promise<FileEntry[]> {
 export async function readText(root: string, rel: string): Promise<FileContent> {
   if (SECRET.test(rel) || SECRET_PATTERN.test(rel)) return { path: rel, text: null, reason: 'secret' };
   const file = await inside(root, rel);
+  // A link with a harmless name may still point at a secret.
+  const real = relative(await realpath(root), file).split(sep).join('/');
+  if (SECRET.test(real) || SECRET_PATTERN.test(real)) return { path: rel, text: null, reason: 'secret' };
   const handle = await open(file, 'r');
   try {
     const { size } = await handle.stat();
@@ -46,7 +52,7 @@ export async function readText(root: string, rel: string): Promise<FileContent> 
     if (buffer.includes(0)) return { path: rel, text: null, reason: 'binary' };
     const text = buffer.toString('utf8');
     const truncated = size > MAX_BYTES;
-    return { path: rel, text, truncated, hash: sha(buffer), editable: !truncated && Buffer.from(text, 'utf8').equals(buffer) };
+    return { path: rel, text, truncated, hash: sha(buffer), editable: !truncated && Buffer.from(text, 'utf8').equals(buffer) && !normalizes(text) };
   } finally {
     await handle.close();
   }
@@ -59,7 +65,7 @@ export async function writeText(root: string, rel: string, text: string, baseHas
   const real = relative(await realpath(root), file).split(sep).join('/');
   if ([rel, real].some((p) => SECRET.test(p) || SECRET_PATTERN.test(p) || p.split('/').includes('.git'))) return { ok: false, reason: 'read_only' };
   const current = await readFile(file);
-  if (current.length > MAX_BYTES || current.includes(0) || !Buffer.from(current.toString('utf8'), 'utf8').equals(current)) return { ok: false, reason: 'read_only' };
+  if (current.length > MAX_BYTES || current.includes(0) || !Buffer.from(current.toString('utf8'), 'utf8').equals(current) || normalizes(current.toString('utf8'))) return { ok: false, reason: 'read_only' };
   if (sha(current) !== baseHash) return { ok: false, reason: 'changed_on_disk' };
   await writeFile(file, text, 'utf8');
   return { ok: true, hash: sha(text) };

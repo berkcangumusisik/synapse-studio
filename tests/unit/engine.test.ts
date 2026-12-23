@@ -152,7 +152,7 @@ describe('approved implementation', () => {
     await waitFor(task.id, ['awaiting_approval']);
     await engine.approve(task.id);
     const final = await waitFor(task.id, ['ready', 'failed', 'blocked', 'needs_decision']);
-    expect(final).toBe('ready');
+    expect(final, JSON.stringify(store.listEvents(task.id).slice(-6).map((e) => e.data))).toBe('ready');
 
     const done = store.getTask(task.id)!;
     expect(done.branch).toMatch(/^synapse\/filtre-ekle-/);

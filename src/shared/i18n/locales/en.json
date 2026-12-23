@@ -657,7 +657,7 @@
   "editor.tabs": "Open files",
   "editor.unsaved": "unsaved",
   "editor.close": "Close: {name}",
-  "editor.readOnly": "This file is read-only. Files that are very large or not UTF-8 cannot be saved here.",
+  "editor.readOnly": "This file is read-only. Files that are very large, not UTF-8, start with a BOM or mix line endings are not saved here, so they cannot be altered by accident.",
   "editor.conflict": "The file changed on disk and you have unsaved changes.",
   "editor.useDisk": "Use the version on disk",
   "editor.keepMine": "Save mine",
@@ -699,5 +699,7 @@
   "error.repo_busy": "“{title}” is working in this repository. Wait until it finishes.",
   "terminal.output": "Test output",
   "terminal.new": "New terminal",
-  "terminal.close": "Close terminal: {name}"
+  "terminal.close": "Close terminal: {name}",
+  "crash.title": "This screen could not be shown",
+  "crash.retry": "Try again"
 }

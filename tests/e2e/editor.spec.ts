@@ -1,11 +1,10 @@
 // The editor end to end in the built app: real CSP, workers, colours, tabs, quick open and safe saving.
-import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test';
+import { _electron as electron, expect, test, type Page } from '@playwright/test';
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createFakeAgents, createRepo, git } from '../helpers/fixtures';
 
-const command = (app: ElectronApplication, name: string) => app.evaluate(({ BrowserWindow }, c) => BrowserWindow.getAllWindows()[0]!.webContents.send('menu:command', c), name);
 const type = async (p: Page, text: string) => {
   await p.locator('.monaco-editor').first().click();
   await p.keyboard.press('ControlOrMeta+End');
@@ -18,6 +17,7 @@ test('open, edit, save, resolve a conflict and keep unsaved text across a restar
   writeFileSync(join(repo, 'src/list.tsx'), "import { useState } from 'react';\n\nexport function List() {\n  const [n] = useState(1);\n  return <b>{n}</b>;\n}\n");
   writeFileSync(join(repo, 'src/other.ts'), 'export const other = 1;\n');
   writeFileSync(join(repo, 'latin.txt'), Buffer.from([0x67, 0xfc, 0x6e]));
+  writeFileSync(join(repo, 'bom.txt'), '\uFEFFbir\n');
   writeFileSync(join(repo, '.env'), 'TOKEN=1\n');
   git(repo, 'add', 'src');
   git(repo, 'commit', '-q', '-m', 'files');
@@ -51,12 +51,12 @@ test('open, edit, save, resolve a conflict and keep unsaved text across a restar
   await type(p, 'export const yeni = 2;');
   await expect(p.getByRole('tab', { name: /other\.ts\s*kaydedilmedi/ })).toBeVisible();
   expect(readFileSync(join(repo, 'src/other.ts'), 'utf8')).toBe('export const other = 1;\n');
-  await command(app, 'save-file');
+  await p.keyboard.press('ControlOrMeta+s');
   await expect(p.getByRole('tab', { name: /kaydedilmedi/ })).toHaveCount(0);
   expect(readFileSync(join(repo, 'src/other.ts'), 'utf8')).toBe('export const other = 1;\nexport const yeni = 2;');
 
   // Quick open finds by letters and jumps to a line; secret files are not offered.
-  await command(app, 'quick-open');
+  await p.keyboard.press('ControlOrMeta+p');
   const box = p.getByRole('combobox', { name: 'Dosya adı yazın, komutlar için >' });
   await box.fill('env');
   await expect(p.locator('.palette__option', { hasText: '.env' })).toHaveCount(0);
@@ -70,7 +70,7 @@ test('open, edit, save, resolve a conflict and keep unsaved text across a restar
   // Someone else changes the file: nothing is overwritten until the user chooses.
   await type(p, '// benim');
   writeFileSync(join(repo, 'src/list.tsx'), '// dışarıdan\n');
-  await command(app, 'save-file');
+  await p.keyboard.press('ControlOrMeta+s');
   await expect(p.getByText('Dosya diskte değişti')).toBeVisible();
   expect(readFileSync(join(repo, 'src/list.tsx'), 'utf8')).toBe('// dışarıdan\n');
   await p.getByRole('button', { name: 'Diskteki hâlini al' }).click();
@@ -81,10 +81,14 @@ test('open, edit, save, resolve a conflict and keep unsaved text across a restar
   await type(p, 'x');
   await expect(p.getByRole('tab', { name: /latin\.txt\s*kaydedilmedi/ })).toHaveCount(0);
 
+  await p.getByRole('button', { name: 'bom.txt' }).click();
+  await type(p, 'x');
+  await expect(p.getByRole('tab', { name: /bom\.txt\s*kaydedilmedi/ })).toHaveCount(0);
+
   // Closing asks; a restart does not lose unsaved text.
   await p.getByRole('tab', { name: 'other.ts' }).click();
   await type(p, '\n// kayıp olmasın');
-  await command(app, 'close-tab');
+  await p.keyboard.press('ControlOrMeta+w');
   await expect(p.getByRole('heading', { name: 'other.ts kaydedilsin mi?' })).toBeVisible();
   await p.getByRole('button', { name: 'Vazgeç' }).click();
   await p.screenshot({ path: join('test-results', 'screenshots', '31-editor-tr.png') });

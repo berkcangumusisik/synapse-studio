@@ -8,7 +8,7 @@ import { AgentManager } from '../../src/core/agents/manager';
 import { TaskEngine } from '../../src/core/tasks';
 import { createGit } from '../../src/core/git';
 import { agentEnv } from '../../src/core/agents/env';
-import { parseWorkstreams } from '../../src/core/ownership';
+import { parseWorkstreams, WriteGuard } from '../../src/core/ownership';
 import type { Repository, TaskState } from '@shared/tasks';
 import { createFakeAgents, createRepo, git, type FakeAgents } from '../helpers/fixtures';
 
@@ -148,6 +148,23 @@ describe('outside edits', () => {
     expect(store.getTask(task.id)!.interruptedPhase).toBe('implementing');
     expect(readFileSync(join(repo, 'b.ts'), 'utf8')).toBe('person edited this');
     expect(store.listEvents(task.id).map((e) => e.data)).toContainEqual(expect.objectContaining({ kind: 'external_edit', path: join(repo, 'b.ts'), owned: true }));
+  });
+});
+
+describe('a finished phase', () => {
+  it('no longer judges files, even when a check was already waiting', async () => {
+    const repo = createRepo();
+    const seen: string[] = [];
+    const guard = new WriteGuard([repo], (path) => seen.push(path), () => true);
+    const file = join(repo, 'a.ts');
+    guard.beforeWrite(file);
+    writeFileSync(file, '1');
+    guard.afterWrite(file);
+    (guard as unknown as { check(f: string): void }).check(file);
+    guard.stop();
+    writeFileSync(file, 'the next phase');
+    (guard as unknown as { check(f: string): void }).check(file);
+    expect(seen).toEqual([]);
   });
 });
 

@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createFakeAgents, createRepo, git } from '../helpers/fixtures';
 
-const command = (app: ElectronApplication, name: string) => app.evaluate(({ BrowserWindow }, c) => BrowserWindow.getAllWindows()[0]!.webContents.send('menu:command', c), name);
+const menu = (app: ElectronApplication, name: string) => app.evaluate(({ BrowserWindow }, c) => BrowserWindow.getAllWindows()[0]!.webContents.send('menu:command', c), name);
 
 test('ask, review, queue, go back and comment', async () => {
   const fakes = createFakeAgents();
@@ -32,11 +32,21 @@ test('ask, review, queue, go back and comment', async () => {
   await p.getByRole('button', { name: 'sum.ts' }).click();
   await expect(p.locator('.view-line').first()).toContainText('export');
 
+  // Cmd+L adds the selected lines to the message once, even when the menu reports the same key too.
+  const box = p.getByRole('textbox', { name: 'Mesaj' });
+  await p.locator('.view-line').nth(1).click();
+  await p.keyboard.press('Shift+ArrowUp');
+  await p.keyboard.press('ControlOrMeta+l');
+  await menu(app, 'focus-composer');
+  await expect(box).toHaveValue('@src/sum.ts:1-2 ');
+  await expect(box).toBeFocused();
+  await box.fill('');
+
   // Cmd+K on a selection starts a chat that names the lines, and the edit opens in the editor.
   answer(v2);
   await p.locator('.view-line').nth(1).click();
   await p.keyboard.press('Shift+ArrowUp');
-  await command(app, 'inline-edit');
+  await p.keyboard.press('ControlOrMeta+k');
   await p.getByRole('textbox', { name: 'Bu kodda ne değişsin?' }).fill('Çok sayı alsın');
   await p.screenshot({ path: join('test-results', 'screenshots', '32-ask-tr.png') });
   await p.keyboard.press('Enter');
@@ -57,7 +67,6 @@ test('ask, review, queue, go back and comment', async () => {
   await expect(p.locator('.editor-pane .view-lines')).toContainText('reduce');
 
   // "@" offers files; Enter picks one without sending.
-  const box = p.getByRole('textbox', { name: 'Mesaj' });
   await box.pressSequentially('bak @sm');
   await expect(p.getByRole('listbox', { name: 'Dosya önerileri' }).getByRole('option')).toHaveCount(1);
   await box.press('Enter');

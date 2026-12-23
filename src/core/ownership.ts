@@ -102,6 +102,7 @@ export class WriteGuard {
   private tainted = new Set<string>();
   private inflight = new Map<string, number>();
   private watchers: FSWatcher[] = [];
+  private stopped = false;
   private readonly startedAt = Date.now();
 
   constructor(
@@ -156,6 +157,8 @@ export class WriteGuard {
   }
 
   private check(file: string): void {
+    // A check still waiting when the phase ended would judge the next phase's writes by old expectations.
+    if (this.stopped) return;
     if (this.inflight.has(file)) return;
     // Atomic writes go through a temporary sibling (e.g. "a.ts.tmp.<pid>.<hex>") that is renamed away.
     const temp = /^(.*)\.tmp\.\d+\.[0-9a-f]+$/i.exec(file);
@@ -185,6 +188,7 @@ export class WriteGuard {
   }
 
   stop(): void {
+    this.stopped = true;
     for (const w of this.watchers) w.close();
     this.watchers = [];
   }

@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useMemo, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useMemo, type Context, type ReactNode } from 'react';
 import type { Locale } from '@shared/types';
 import { createTranslator, formatDateTime, LOCALE_NAMES, type Translator } from '@shared/i18n';
 
@@ -8,7 +8,9 @@ interface I18nValue {
   formatDate: (value: Date | string) => string;
 }
 
-const I18nContext = createContext<I18nValue | null>(null);
+// Kept across live updates in development; a new context would break the open window.
+const I18nContext: Context<I18nValue | null> = (import.meta.hot?.data.context as Context<I18nValue | null> | undefined) ?? createContext<I18nValue | null>(null);
+if (import.meta.hot) import.meta.hot.data.context = I18nContext;
 
 const reportMissing = (key: string, locale: Locale) => {
   if (import.meta.env.DEV) console.warn(`[i18n] Missing "${key}" in ${LOCALE_NAMES[locale]}; using English.`);

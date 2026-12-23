@@ -657,7 +657,7 @@
   "editor.tabs": "Açık dosyalar",
   "editor.unsaved": "kaydedilmedi",
   "editor.close": "Kapat: {name}",
-  "editor.readOnly": "Bu dosya salt okunur. Çok büyük ya da UTF-8 olmayan dosyalar buradan kaydedilemez.",
+  "editor.readOnly": "Bu dosya salt okunur. Çok büyük, UTF-8 olmayan, BOM'lu ya da satır sonları karışık dosyalar bozulmasın diye buradan kaydedilmez.",
   "editor.conflict": "Dosya diskte değişti, sizde kaydedilmemiş değişiklikler var.",
   "editor.useDisk": "Diskteki hâlini al",
   "editor.keepMine": "Benimkini kaydet",
@@ -699,5 +699,7 @@
   "error.repo_busy": "“{title}” bu repoda çalışıyor. Bitmesini bekleyin.",
   "terminal.output": "Test çıktısı",
   "terminal.new": "Yeni terminal",
-  "terminal.close": "Terminali kapat: {name}"
+  "terminal.close": "Terminali kapat: {name}",
+  "crash.title": "Bu ekran açılamadı",
+  "crash.retry": "Yeniden dene"
 }

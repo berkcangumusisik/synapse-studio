@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { Locale, MenuCommand, Preferences } from '@shared/types';
+import type { Locale, Preferences } from '@shared/types';
 import { LOCALE_NAMES, createTranslator } from '@shared/i18n';
 import { I18nProvider } from './i18n';
 import { FirstLaunch } from './components/FirstLaunch';
 import { Workbench, type WorkbenchHandle } from './components/Workbench';
 import { useAppearance } from './appearance';
 import { useStudio } from './studio';
+import { listenForShortcuts } from './shortcuts';
 
 export function App() {
   const [prefs, setPrefs] = useState<Preferences | null>(null);
@@ -19,7 +20,7 @@ export function App() {
     return window.synapse.onPreferencesChanged(setPrefs);
   }, []);
 
-  useEffect(() => window.synapse.onMenuCommand((command: MenuCommand) => workbench.current?.run(command)), []);
+  useEffect(() => listenForShortcuts((command) => workbench.current?.run(command)), []);
 
   useAppearance(prefs);
   const studio = useStudio();
