@@ -189,7 +189,10 @@ function EventView({ data, task, repos }: { data: TaskEventData; task: Task; rep
         <div className="msg msg--user">
           <span className="msg__prompt" aria-hidden="true">›</span>
           <span className="sr-only">{t('event.you')}: </span>
-          <p className="prose">{data.text}</p>
+          <div>
+            {data.image && <SentImage name={data.image} />}
+            <p className="prose">{data.text}</p>
+          </div>
         </div>
       );
     case 'context_packet':
@@ -456,6 +459,20 @@ function AgentText({ agent, text, stream, role }: { agent: 'claude' | 'codex'; t
       </div>
     </div>
   );
+}
+
+/** The picture that went out with a message. Cleaned-up pictures simply no longer show. */
+function SentImage({ name }: { name: string }) {
+  const { t } = useI18n();
+  const [src, setSrc] = useState<string | null>(null);
+  useEffect(() => {
+    let live = true;
+    void window.synapse.request('chat.image', { name }).then((url) => live && setSrc(url), () => undefined);
+    return () => {
+      live = false;
+    };
+  }, [name]);
+  return src && <img className="msg__image" src={src} alt={t('mark.picture')} />;
 }
 
 /** The working line under a chat: what is happening, for how long, and how to stop it. */

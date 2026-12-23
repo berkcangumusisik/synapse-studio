@@ -84,6 +84,10 @@ export interface SynapseApi {
     close(id: string): Promise<void>;
     hidden(hidden: boolean): Promise<void>;
     screenshot(id: string, name: string): Promise<string | null>;
+    /** The page as a PNG data URL. */
+    capture(id: string): Promise<string | null>;
+    /** A short description of what is at a point, 0–1 across the page. */
+    elementAt(id: string, x: number, y: number): Promise<string | null>;
   };
 }
 

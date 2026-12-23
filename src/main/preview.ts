@@ -113,6 +113,26 @@ export class PreviewManager {
     for (const entry of this.entries.values()) entry.view.setVisible(!hidden && entry.box !== null);
   }
 
+  /** What the page shows at a point (0–1 across the page): its tag, text and React components, as plain text. */
+  async elementAt(id: string, x: number, y: number): Promise<string | null> {
+    const entry = this.entries.get(id);
+    if (!entry || !(x >= 0 && x <= 1 && y >= 0 && y <= 1)) return null;
+    const found: unknown = await entry.view.webContents
+      .executeJavaScript(
+        `(() => {
+          const el = document.elementFromPoint(${x} * innerWidth, ${y} * innerHeight);
+          if (!el) return null;
+          const key = Object.keys(el).find((k) => k.startsWith('__reactFiber$'));
+          const names = [];
+          for (let f = key && el[key]; f && names.length < 5; f = f.return) { const n = typeof f.type === 'function' && (f.type.displayName || f.type.name); if (n && names[names.length - 1] !== n) names.push(n); }
+          const attr = (n) => el.getAttribute(n) ? ' ' + n + '="' + el.getAttribute(n).slice(0, 80) + '"' : '';
+          return '<' + el.tagName.toLowerCase() + attr('id') + attr('class') + attr('data-testid') + '> ' + (el.innerText || '').trim().replace(/\\s+/g, ' ').slice(0, 80) + (names.length ? ' (' + names.join(' < ') + ')' : '');
+        })()`,
+      )
+      .catch(() => null);
+    return typeof found === 'string' ? found.replace(/[\r\n`]/g, ' ').slice(0, 400) : null;
+  }
+
   async capture(id: string): Promise<Buffer | null> {
     const entry = this.entries.get(id);
     if (!entry) return null;

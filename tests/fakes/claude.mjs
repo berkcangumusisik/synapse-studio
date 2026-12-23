@@ -115,7 +115,8 @@ createInterface({ input: process.stdin }).on('line', (line) => {
     pending.delete(m.response?.request_id);
     res?.(m.response?.response);
   } else if (m.type === 'user') {
-    const text = m.message?.content?.map((c) => c.text).join('\n') ?? '';
+    const text = m.message?.content?.filter((c) => c.type === 'text').map((c) => c.text).join('\n') ?? '';
+    for (const c of m.message?.content ?? []) if (c.type === 'image') log({ kind: 'image', mediaType: c.source?.media_type, bytes: Buffer.from(c.source?.data ?? '', 'base64').length });
     void handleTurn(text);
   }
 });

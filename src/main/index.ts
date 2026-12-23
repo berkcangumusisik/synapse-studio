@@ -104,6 +104,13 @@ function registerIpc(): void {
   ipcMain.handle('preview:box', (event, id: string, box: PreviewBounds | null) => (trusted(event), previews.setBox(String(id), box)));
   ipcMain.handle('preview:close', (event, id: string) => (trusted(event), previews.close(String(id))));
   ipcMain.handle('preview:hidden', (event, hidden: boolean) => (trusted(event), previews.setHidden(Boolean(hidden))));
+  // For marking a place on the screen: the picture stays in the app, nothing is saved.
+  ipcMain.handle('preview:capture', async (event, id: string) => {
+    trusted(event);
+    const png = await previews.capture(String(id));
+    return png ? `data:image/png;base64,${png.toString('base64')}` : null;
+  });
+  ipcMain.handle('preview:elementAt', (event, id: string, x: number, y: number) => (trusted(event), previews.elementAt(String(id), Number(x), Number(y))));
   ipcMain.handle('preview:screenshot', async (event, id: string, name: string) => {
     trusted(event);
     const png = await previews.capture(String(id));
@@ -259,7 +266,7 @@ function registerIpc(): void {
   });
 
   // Storage: sizes of the app's own folders, and cleanup of the chosen ones only (never user files).
-  const STORAGE: Record<string, string> = { drafts: 'exports/drafts', recordings: 'recordings', documents: 'documents', visual: 'visual', prototypes: 'prototypes' };
+  const STORAGE: Record<string, string> = { drafts: 'exports/drafts', recordings: 'recordings', documents: 'documents', visual: 'visual', attachments: 'attachments', prototypes: 'prototypes' };
   const sizeOf = (dir: string): { bytes: number; files: number } => {
     let bytes = 0;
     let files = 0;

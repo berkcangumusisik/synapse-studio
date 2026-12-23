@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { PreviewSpec, VariantKey } from '@shared/preview';
 import { DEVICES } from '@shared/preview';
 import type { MessageKey } from '@shared/i18n';
@@ -12,6 +12,8 @@ import { buildCommand, MobileStage, type BuildPrompt } from './MobileStage';
 import type { MobileApp } from '@shared/mobile';
 import type { OpenFile } from '../editor';
 import { AppErrorsPanel, fixMessage } from './AppErrorsPanel';
+import { MarkScreen, type MarkedScreen } from './MarkScreen';
+import { savedRole } from './Composer';
 import { Icon } from './Icon';
 import type { DeviceInfo } from '@shared/recording';
 
@@ -44,6 +46,7 @@ export function PreviewView({ studio, onRunInTerminal, onOpenFile, onShowChat }:
   const [mobile, setMobile] = useState<{ repoId: string; app: MobileApp } | null>(null);
   const [prompt, setPrompt] = useState<BuildPrompt | null>(null);
   const [opening, setOpening] = useState(false);
+  const lastSource = useRef<string | null>(null);
   const appRepoId = source?.kind === 'server' || source?.kind === 'device' ? (source.repoId ?? null) : null;
   const detectApp = async (id: string) => {
     const app = await window.synapse.request('mobile.detect', { repoId: id }).catch(() => null);
@@ -59,6 +62,32 @@ export function PreviewView({ studio, onRunInTerminal, onOpenFile, onShowChat }:
     return () => clearInterval(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [appRepoId, isMobile, studio.servers[appRepoId ?? '']?.state]);
+  // The project whose screen is shown: the app's own, or the server that was picked last.
+  const lastServer = lastSource.current?.startsWith('server:') ? lastSource.current.slice(7) : studio.repos.length === 1 ? studio.repos[0]!.id : null;
+  const editRepoId = source?.kind === 'prototype' ? null : (appRepoId ?? lastServer);
+  const [marking, setMarking] = useState<{ picture: string; where: string; pane: string | null } | null>(null);
+  useEffect(() => {
+    // The native preview is drawn above the page; the frozen picture takes its place while marking.
+    void window.synapse.preview.hidden(marking !== null);
+    return () => void window.synapse.preview.hidden(false);
+  }, [marking]);
+  const closeMark = useCallback(() => setMarking(null), []);
+  const sendMark = async (text: string, { image, region }: MarkedScreen): Promise<boolean> => {
+    if (!marking || !editRepoId) return false;
+    const element = marking.pane && region ? await window.synapse.preview.elementAt(marking.pane, region.x + region.w / 2, region.y + region.h / 2).catch(() => null) : null;
+    const message = [text, t(region ? 'mark.noteRegion' : 'mark.noteScreen', { where: marking.where }), element && `${t('mark.element')}: ${element}`].filter(Boolean).join('\n\n');
+    const chat = studio.selectedTask;
+    // Small changes in a row belong together: go on in the open chat when it is free.
+    const sent =
+      chat?.mode.intent === 'chat' && chat.state === 'chat' && chat.repoIds.includes(editRepoId)
+        ? await studio.sendChat(chat.id, message, image)
+        : await studio.startChat(message, [editRepoId], 'ask', 'balanced', isMobile ? 'mobile' : savedRole(), image);
+    if (sent) {
+      setMarking(null);
+      onShowChat();
+    }
+    return sent;
+  };
   const watchErrors = (target: DeviceInfo, repoId: string) => studio.call('errors.watch', { repoId, device: { kind: target.kind, name: target.name } });
   /** Makes sure the project's bundler runs, then opens the app; asks to build it when it is not installed. */
   const openApp = async (target: DeviceInfo, repoId: string) => {
@@ -92,7 +121,6 @@ export function PreviewView({ studio, onRunInTerminal, onOpenFile, onShowChat }:
     }
   };
   const lastWebUrl = useRef<string | null>(null);
-  const lastSource = useRef<string | null>(null);
   useEffect(() => {
     if (url) lastWebUrl.current = url;
   }, [url]);
@@ -291,7 +319,9 @@ export function PreviewView({ studio, onRunInTerminal, onOpenFile, onShowChat }:
       )}
       {saved && <p className="callout callout--ok pv__notice">{t('preview.saved', { path: saved })}</p>}
       {deviceError && <p className="callout callout--error pv__notice">{deviceError}</p>}
-      <div className="pv__stage" title={t('preview.isolation')}>
+      <div className="pv__stage" title={marking ? undefined : t('preview.isolation')}>
+        {/* Over the preview, not instead of it: the page keeps its state. */}
+        {marking && <MarkScreen picture={marking.picture} onSend={sendMark} onClose={closeMark} />}
         {booting ? (
           <div className="pv__setup pv__booting" role="status">
             <span className="spinner pv__spinner" aria-hidden="true" />
@@ -301,7 +331,7 @@ export function PreviewView({ studio, onRunInTerminal, onOpenFile, onShowChat }:
         ) : realDevice ? (
           isMobile ? (
             <div className="device-errors">
-              <DeviceScreen device={realDevice} />
+              <DeviceScreen device={realDevice} onMark={editRepoId ? (picture) => setMarking({ picture, where: realDevice.name, pane: null }) : undefined} />
               <AppErrorsPanel
                 watch={studio.appErrors[mobile.repoId] ?? null}
                 onWatch={mobile.app.framework === 'flutter' ? null : () => void watchErrors(realDevice, mobile.repoId)}
@@ -317,7 +347,7 @@ export function PreviewView({ studio, onRunInTerminal, onOpenFile, onShowChat }:
               />
             </div>
           ) : (
-            <DeviceScreen device={realDevice} />
+            <DeviceScreen device={realDevice} onMark={editRepoId ? (picture) => setMarking({ picture, where: realDevice.name, pane: null }) : undefined} />
           )
         ) : serverRepo && isMobile ? (
           <MobileStage
@@ -362,6 +392,19 @@ export function PreviewView({ studio, onRunInTerminal, onOpenFile, onShowChat }:
                     </select>
                   </label>
                   <span className="pv__spacer" />
+                  {editRepoId && (
+                    <button
+                      type="button"
+                      className="button button--small"
+                      onClick={async () => {
+                        const picture = await window.synapse.preview.capture(`preview-${i}`);
+                        if (picture) setMarking({ picture, where: `${deviceLabel} · ${spec.locale}`, pane: `preview-${i}` });
+                      }}
+                    >
+                      <Icon name="edit" size={13} />
+                      {t('mark.title')}
+                    </button>
+                  )}
                   <button
                     type="button"
                     className="icon-button icon-button--small"

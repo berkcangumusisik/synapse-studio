@@ -46,8 +46,8 @@ export interface Studio {
   act(action: 'startPlanning' | 'planOnly' | 'approve' | 'cancel' | 'acceptFindings' | 'resume', taskId: string): Promise<void>;
   choosePlan(taskId: string, agent: string): Promise<void>;
   revise(taskId: string, feedback: string): Promise<boolean>;
-  startChat(text: string, repoIds: string[], permission: ChatPermission, preset: Preset, role: DeveloperRole): Promise<boolean>;
-  sendChat(taskId: string, text: string): Promise<boolean>;
+  startChat(text: string, repoIds: string[], permission: ChatPermission, preset: Preset, role: DeveloperRole, image?: string): Promise<boolean>;
+  sendChat(taskId: string, text: string, image?: string): Promise<boolean>;
   chatOptions(taskId: string, patch: { permission?: ChatPermission; preset?: Preset }): Promise<void>;
   answerEdit(taskId: string, id: string, decision: EditDecision, feedback?: string): Promise<void>;
   stopChat(taskId: string): Promise<void>;
@@ -246,13 +246,13 @@ export function useStudio(): Studio {
       show(task);
       return true;
     },
-    async startChat(text, repoIds, permission, preset, role) {
-      const task = await guard(() => api.request('chat.start', { text, repoIds, permission, preset, role }));
+    async startChat(text, repoIds, permission, preset, role, image) {
+      const task = await guard(() => api.request('chat.start', { text, repoIds, permission, preset, role, image }));
       if (task) show(task);
       return Boolean(task);
     },
-    async sendChat(taskId, text) {
-      return (await guard(() => api.request('chat.send', { taskId, text }))) !== undefined;
+    async sendChat(taskId, text, image) {
+      return (await guard(() => api.request('chat.send', { taskId, text, image }))) !== undefined;
     },
     async chatOptions(taskId, patch) {
       await guard(() => api.request('chat.options', { taskId, ...patch }));

@@ -59,6 +59,8 @@ kanıtı gösterir. Her şey kendi bilgisayarınızda, zaten kullandığınız r
   gösterilir ve dev server'ınız içlerinde açılır.
 - Expo, React Native ve Flutter projeleri simülatörde ya da emülatörde kendi uygulaması olarak açılır ve zaten çalışan
   Metro'nuza bağlanır. Uygulama yüklü değilse tek tıkla terminalinizde derlenir.
+- **Ekrandan düzenle:** Simülatörde, emülatörde ya da web önizlemesinde bir yeri işaretleyip ne değişsin yazarsınız.
+  Claude işaretli görüntüyü alır, dosyayı bulur ve düzenlemeden önce size sorar.
 - Uygulama hata verince hata, kodunuzdaki yeriyle birlikte cihazın yanında görünür. Tek tıkla düzelttirirsiniz, her
   düzenleme yine onayınızı bekler. Loglar bilgisayarınızda kalır, yalnızca seçtiğiniz hata gönderilir.
 - Karşılaştırıp not alabileceğiniz, D'de birleştirip göreve çevirebileceğiniz üç yapay zekâ prototipi (A, B, C).

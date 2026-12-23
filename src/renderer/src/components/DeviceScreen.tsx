@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState, type PointerEvent } from 'react';
 import type { DeviceInfo } from '@shared/recording';
 import { useI18n } from '../i18n';
+import { Icon } from './Icon';
 import { DeviceRecorder } from './RecorderPanel';
 
 /** Live screen of a real simulator/emulator. Android taps and swipes go to the device through adb. */
-export function DeviceScreen({ device }: { device: DeviceInfo }) {
+export function DeviceScreen({ device, onMark }: { device: DeviceInfo; /** Marks a place on the current picture; absent when no repository is known. */ onMark?: (picture: string) => void }) {
   const { t } = useI18n();
   const [frame, setFrame] = useState<string | null>(null);
   const [text, setText] = useState('');
@@ -41,6 +42,12 @@ export function DeviceScreen({ device }: { device: DeviceInfo }) {
     <div className="device-screen">
       <div className="toolbar" role="toolbar" aria-label={device.name}>
         <strong>{device.name}</strong>
+        {onMark && (
+          <button type="button" className="button button--primary button--small" disabled={!frame} onClick={() => frame && onMark(frame)}>
+            <Icon name="edit" size={13} />
+            {t('mark.title')}
+          </button>
+        )}
         <span className="hint">{device.os}</span>
         {device.interactive ? (
           <>

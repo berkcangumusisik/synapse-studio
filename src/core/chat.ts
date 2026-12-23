@@ -14,6 +14,7 @@ import { buildPolicy } from './agents/policy';
 import type { GitRunner } from './git';
 import { hashFile } from './ownership';
 import { applyEdit, previewEdit } from './edit-preview';
+import { parseImage, type ImageData } from './attachments';
 
 const WRITE_TOOLS = new Set(['Write', 'Edit', 'MultiEdit', 'NotebookEdit']);
 /** Task states in which other agents may be writing to a repository. */
@@ -43,6 +44,8 @@ export interface ChatOptions {
   /** Reviews the working tree with Codex and records the result as a chat event. */
   review?: (task: TaskRecord) => Promise<void>;
   stopReview?: (taskId: string) => void;
+  /** Keeps an image so the chat can show it again; returns its name. */
+  saveImage?: (image: ImageData) => string;
 }
 
 export class Chats {
@@ -78,8 +81,9 @@ export class Chats {
     return task;
   }
 
-  async start(input: { text: string; repoIds: string[]; permission: ChatPermission; preset: Preset; role?: DeveloperRole }): Promise<TaskRecord> {
+  async start(input: { text: string; repoIds: string[]; permission: ChatPermission; preset: Preset; role?: DeveloperRole; image?: string }): Promise<TaskRecord> {
     const text = input.text.trim();
+    if (input.image) parseImage(input.image); // refused before a chat exists for it
     if (!text) throw new Error('empty_prompt');
     const repoIds = input.repoIds.filter((id) => this.store.getRepository(id));
     if (repoIds.length === 0) throw new Error('no_repository');
@@ -93,21 +97,23 @@ export class Chats {
     }
     task = this.store.updateTask(task.id, { state: 'chat', baseCommits });
     this.emit('task', task);
-    this.send(task.id, text);
+    this.send(task.id, text, input.image);
     return this.store.getTask(task.id)!;
   }
 
-  send(taskId: string, message: string): void {
+  send(taskId: string, message: string, dataUrl?: string): void {
     const task = this.chat(taskId);
     const text = message.trim();
     if (!text) throw new Error('empty_prompt');
     if (this.turns.has(taskId) || this.reviewing.has(taskId)) throw new Error('task_busy');
+    const image = dataUrl ? parseImage(dataUrl) : undefined;
+    const name = image && this.options.saveImage?.(image);
     const note = this.rewindNote(taskId);
-    const { id } = this.event(taskId, { kind: 'user_message', text });
-    this.runTurn(task, id, note + plainMentions(text, this.repos(task)));
+    const { id } = this.event(taskId, { kind: 'user_message', text, ...(name ? { image: name } : {}) });
+    this.runTurn(task, id, note + plainMentions(text, this.repos(task)), image);
   }
 
-  private runTurn(task: TaskRecord, eventId: number, text: string, resume = task.claudeSession): void {
+  private runTurn(task: TaskRecord, eventId: number, text: string, image?: ImageData, resume = task.claudeSession): void {
     const taskId = task.id;
     const repos = this.repos(task);
     const check = this.agents.canRun('claude'); // before every message, not once per chat
@@ -181,10 +187,10 @@ export class Chats {
       // The CLI no longer has this session (it cleans up old ones): continue in a new one.
       if (!lost) return;
       this.event(taskId, { kind: 'error', message: 'session_lost' });
-      this.runTurn(this.store.updateTask(taskId, { claudeSession: null }), eventId, text, null);
+      this.runTurn(this.store.updateTask(taskId, { claudeSession: null }), eventId, text, image, null);
     });
     // A message that starts with "/" would be read as a CLI command.
-    session.send(text.startsWith('/') ? `The user wrote:\n${text}` : text);
+    session.send(text.startsWith('/') ? `The user wrote:\n${text}` : text, image);
   }
 
   private permission(taskId: string): ChatPermission {
@@ -214,7 +220,7 @@ export class Chats {
       ...(role ? [`You are the ${role.id} specialist of their team. ${role.instructions} Still help with anything else they ask.`] : []),
       `Work only inside these repositories: ${repos.map((r) => `${r.name} (${r.path})`).join('; ')}.`,
       'Edit files with the edit tools; the user sees each change as a diff and may allow or refuse it. If they refuse, follow their feedback and do not retry the same edit.',
-      'Shell commands are blocked: ask the user to run what you need. Never commit.',
+      'Find files yourself with Glob and Grep. Shell commands are blocked: ask the user only for commands that must really run, such as tests. Never commit.',
       `Reply in ${this.replyLanguage()}.`,
     ].join('\n');
   }

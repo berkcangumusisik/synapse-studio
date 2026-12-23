@@ -780,5 +780,16 @@
   "errors.dismiss": "Yoksay",
   "errors.place": "Yer",
   "errors.calls": "Çağrı yolu",
-  "errors.fixMessage": "Bu hata uygulama {device} üzerinde çalışırken oluştu. Nedenini bul ve düzelt."
+  "errors.fixMessage": "Bu hata uygulama {device} üzerinde çalışırken oluştu. Nedenini bul ve düzelt.",
+  "storage.attachments": "Sohbete eklenen ekran görüntüleri",
+  "mark.title": "Ekrandan düzenle",
+  "mark.hint": "Değişmesini istediğiniz yeri çizin ya da tıklayın. İşaretlemezseniz istek ekranın tamamı içindir.",
+  "mark.marked": "Yer işaretlendi. Değiştirmek için yeniden çizin.",
+  "mark.placeholder": "Örneğin: bu butonu büyüt",
+  "mark.request": "Ekranda ne değişsin?",
+  "mark.privacy": "Bu görüntü Claude'a gönderilir.",
+  "mark.picture": "İşaretlenen ekran görüntüsü",
+  "mark.noteRegion": "Ekran görüntüsü {where} üzerinden. İstek kırmızı çerçeveyle işaretli yer için.",
+  "mark.noteScreen": "Ekran görüntüsü {where} üzerinden. İstek ekranın tamamı için.",
+  "mark.element": "İşaretli öğe"
 }

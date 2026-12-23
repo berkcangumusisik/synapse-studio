@@ -18,6 +18,7 @@ import { MemoryStore } from './memory';
 import { searchText } from './text-search';
 import { detectMobile } from './mobile';
 import { AppErrors } from './app-errors';
+import { Attachments } from './attachments';
 
 const dbPath = process.env.SYNAPSE_DB_PATH;
 if (!dbPath) throw new Error('SYNAPSE_DB_PATH is required');
@@ -53,7 +54,8 @@ const engine = new TaskEngine(store, agents, git, emit, locale, {}, {
   },
 });
 engine.recoverAfterRestart();
-const chats = new Chats(store, agents, git, emit, () => engine.replyLanguage(), { review: (task) => engine.reviewChat(task), stopReview: (id) => engine.stopChatReview(id) });
+const attachments = new Attachments(join(dirname(dbPath), 'attachments'));
+const chats = new Chats(store, agents, git, emit, () => engine.replyLanguage(), { review: (task) => engine.reviewChat(task), stopReview: (id) => engine.stopChatReview(id), saveImage: (image) => attachments.save(image) });
 chats.recoverAfterRestart();
 const devServers = new DevServers(() => agents.env(), (status) => emit('servers', status));
 const appErrors = new AppErrors((status) => emit('app_errors', status));
@@ -122,7 +124,8 @@ const handlers: Handlers = {
   'tasks.diff': ({ taskId }) => engine.diffs(taskId),
   'tasks.resume': async ({ taskId }) => (await ready, await engine.resume(taskId), null),
   'chat.start': async (input) => (await ready, chats.start(input)),
-  'chat.send': async ({ taskId, text }) => (await ready, chats.send(taskId, text), null),
+  'chat.send': async ({ taskId, text, image }) => (await ready, chats.send(taskId, text, image), null),
+  'chat.image': ({ name }) => attachments.read(String(name)),
   'chat.stop': ({ taskId }) => (chats.stop(taskId), null),
   'chat.answer': ({ taskId, id, decision, feedback }) => (chats.answer(taskId, id, decision, feedback), null),
   'chat.options': ({ taskId, ...patch }) => (chats.setOptions(taskId, patch), null),

@@ -103,6 +103,8 @@ const api: SynapseApi = {
     close: (id) => ipcRenderer.invoke('preview:close', id),
     hidden: (hidden) => ipcRenderer.invoke('preview:hidden', hidden),
     screenshot: (id, name) => ipcRenderer.invoke('preview:screenshot', id, name),
+    capture: (id) => ipcRenderer.invoke('preview:capture', id),
+    elementAt: (id, x, y) => ipcRenderer.invoke('preview:elementAt', id, x, y),
   },
 };
 

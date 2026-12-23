@@ -70,8 +70,9 @@ export interface CoreMethods {
   'tasks.acceptFindings': { params: { taskId: string }; result: null };
   'tasks.diff': { params: { taskId: string }; result: RepoDiff[] };
   'tasks.resume': { params: { taskId: string }; result: null };
-  'chat.start': { params: { text: string; repoIds: string[]; permission: ChatPermission; preset: Preset; role?: DeveloperRole }; result: Task };
-  'chat.send': { params: { taskId: string; text: string }; result: null };
+  'chat.start': { params: { text: string; repoIds: string[]; permission: ChatPermission; preset: Preset; role?: DeveloperRole; /** JPEG or PNG as a data URL. */ image?: string }; result: Task };
+  'chat.send': { params: { taskId: string; text: string; image?: string }; result: null };
+  'chat.image': { params: { name: string }; result: string | null };
   'chat.stop': { params: { taskId: string }; result: null };
   'chat.answer': { params: { taskId: string; id: string; decision: EditDecision; feedback?: string }; result: null };
   'chat.options': { params: { taskId: string; permission?: ChatPermission; preset?: Preset }; result: null };
@@ -138,7 +139,7 @@ export const CORE_METHODS: readonly CoreMethod[] = [
   'prefs.get', 'prefs.set', 'core.info', 'agents.status', 'agents.refresh', 'repos.list', 'repos.update', 'repos.remove',
   'tasks.list', 'tasks.events', 'tasks.create', 'tasks.startPlanning', 'tasks.revise', 'tasks.planOnly', 'tasks.approve',
   'tasks.cancel', 'tasks.acceptFindings', 'tasks.diff', 'tasks.resume', 'tasks.choosePlan',
-  'chat.start', 'chat.send', 'chat.stop', 'chat.answer', 'chat.options', 'chat.review', 'chat.proposal', 'chat.rewind', 'tasks.comment', 'index.status', 'index.update', 'index.search', 'search.text',
+  'chat.start', 'chat.send', 'chat.image', 'chat.stop', 'chat.answer', 'chat.options', 'chat.review', 'chat.proposal', 'chat.rewind', 'tasks.comment', 'index.status', 'index.update', 'index.search', 'search.text',
   'memory.list', 'memory.create', 'memory.update', 'memory.confirm', 'memory.delete', 'servers.list', 'servers.start',
   'servers.stop', 'mobile.detect', 'errors.list', 'errors.watch', 'errors.stop', 'errors.dismiss', 'locales.detect', 'l10n.audit', 'project.map', 'files.list', 'files.read', 'files.write', 'files.paths', 'prototypes.list', 'prototypes.create', 'prototypes.generate', 'prototypes.regenerate',
   'prototypes.combine', 'prototypes.note', 'prototypes.choose', 'prototypes.stop', 'prototypes.delete', 'prototypes.entry',

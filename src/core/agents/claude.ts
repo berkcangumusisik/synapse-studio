@@ -80,7 +80,9 @@ export class ClaudeSession extends EventEmitter {
       '--strict-mcp-config',
       '--permission-mode', options.mode === 'plan' ? 'plan' : 'default',
     ];
-    if (options.mode === 'plan') args.push('--disallowedTools', 'Write', 'Edit', 'MultiEdit', 'NotebookEdit', 'Bash');
+    // Taken away up front, not only refused by the policy: while the CLI has a shell it offers no Glob or Grep,
+    // and Claude could not search for files at all.
+    args.push('--disallowedTools', 'Bash', ...(options.mode === 'plan' ? ['Write', 'Edit', 'MultiEdit', 'NotebookEdit'] : []));
     if (options.resumeSessionId) args.push('--resume', options.resumeSessionId);
     if (options.resumeSessionId && options.forkSession) args.push('--fork-session');
     if (options.model) args.push('--model', options.model);
@@ -115,8 +117,9 @@ export class ClaudeSession extends EventEmitter {
   }
 
   /** Sends one user turn. The reply-language instruction travels in the message, never in history. */
-  send(text: string) {
-    this.write({ type: 'user', message: { role: 'user', content: [{ type: 'text', text }] } });
+  send(text: string, image?: { mediaType: string; data: string }) {
+    const picture = image ? [{ type: 'image', source: { type: 'base64', media_type: image.mediaType, data: image.data } }] : [];
+    this.write({ type: 'user', message: { role: 'user', content: [...picture, { type: 'text', text }] } });
   }
 
   end() {

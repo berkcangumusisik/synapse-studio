@@ -780,5 +780,16 @@
   "errors.dismiss": "Ignore",
   "errors.place": "Place",
   "errors.calls": "Call path",
-  "errors.fixMessage": "This error happened while the app was running on {device}. Find the cause and fix it."
+  "errors.fixMessage": "This error happened while the app was running on {device}. Find the cause and fix it.",
+  "storage.attachments": "Screenshots added to chats",
+  "mark.title": "Edit on screen",
+  "mark.hint": "Draw around or click what should change. Without a mark, the request is about the whole screen.",
+  "mark.marked": "Marked. Draw again to change it.",
+  "mark.placeholder": "For example: make this button bigger",
+  "mark.request": "What should change on the screen?",
+  "mark.privacy": "This picture is sent to Claude.",
+  "mark.picture": "Marked screenshot",
+  "mark.noteRegion": "The screenshot is from {where}. The request is about the place in the red frame.",
+  "mark.noteScreen": "The screenshot is from {where}. The request is about the whole screen.",
+  "mark.element": "Marked element"
 }

@@ -115,6 +115,31 @@ new WebSocketServer({ server }).on('connection', (s) => s.on('message', () => s.
     await p.getByRole('button', { name: 'Evet', exact: true }).click();
     await expect(p.getByText('Eksik fiyat artık 0 sayılıyor.')).toBeVisible();
     expect(readFileSync(join(repo, 'src/price.ts'), 'utf8')).toContain('?? 0');
+
+    // Editing on screen: the simulator's own picture is frozen, marked and sent on in the same chat.
+    fakes.configure({ claude: { writes: [{ path: 'src/title.ts', content: 'export const size = 32;\n' }], doneText: 'Yazı büyüdü.' } });
+    await p.getByRole('button', { name: 'Ekrandan düzenle' }).click();
+    const box = (await p.getByTestId('mark-picture').boundingBox())!;
+    await p.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+    await p.keyboard.type('Bu yazıyı büyüt');
+    await p.screenshot({ path: join('test-results', 'screenshots', '47-mark-device-tr.png') });
+    await p.keyboard.press('Enter');
+    await expect(p.getByRole('button', { name: 'Evet', exact: true })).toBeVisible({ timeout: 20_000 });
+    expect(fakes.calls().find((c) => c.kind === 'image')).toMatchObject({ mediaType: 'image/jpeg' });
+    expect(String(fakes.calls().filter((c) => c.kind === 'turn').at(-1)!.text)).toBe('Bu yazıyı büyüt\n\nEkran görüntüsü iPhone 17e üzerinden. İstek kırmızı çerçeveyle işaretli yer için.');
+    await expect(p.locator('[data-testid^="task-"]')).toHaveCount(1);
+    const sent = p.getByRole('img', { name: 'İşaretlenen ekran görüntüsü' });
+    await expect(sent).toBeVisible();
+    // The app's orange background: it really is the simulator's screen.
+    const [r, g, b] = await sent.evaluate((el) => {
+      const img = el as HTMLImageElement;
+      const canvas = Object.assign(document.createElement('canvas'), { width: img.naturalWidth, height: img.naturalHeight });
+      const ctx = canvas.getContext('2d')!;
+      ctx.drawImage(img, 0, 0);
+      return [...ctx.getImageData(img.naturalWidth / 2, img.naturalHeight * 0.8, 1, 1).data];
+    });
+    expect(r! > 220 && g! > 110 && g! < 190 && b! < 90).toBe(true);
+    await p.screenshot({ path: join('test-results', 'screenshots', '48-mark-device-sent-tr.png') });
   } finally {
     try { simctl('uninstall', off.udid, BUNDLE); } catch { /* never installed */ }
     await app.close(); // shuts down only the simulator Synapse started

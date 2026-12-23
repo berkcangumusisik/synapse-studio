@@ -141,7 +141,7 @@ export interface EditPreview {
 export type EditDecision = 'allow' | 'allow_all' | 'deny';
 
 export type TaskEventData =
-  | { kind: 'user_message'; text: string }
+  | { kind: 'user_message'; text: string; /** Name of an image sent with it. */ image?: string }
   | { kind: 'context_packet'; packet: ContextPacket }
   | { kind: 'agent_text'; agent: AgentId; text: string; stream?: string }
   | { kind: 'tool'; agent: AgentId; name: string; summary: string; decision: 'allow' | 'deny'; stream?: string }
