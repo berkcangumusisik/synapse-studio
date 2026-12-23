@@ -11,7 +11,7 @@ import { Avatar, Icon } from './Icon';
 import type { Repository } from '@shared/tasks';
 import { Markdown } from './Markdown';
 import { EditCard, locate } from './EditCard';
-import type { OpenFile } from './CenterArea';
+import type { OpenFile } from '../editor';
 import { RoleMark } from './TeamList';
 import { isDeveloperRole, type DeveloperRole } from '@shared/modes';
 

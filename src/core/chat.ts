@@ -15,7 +15,7 @@ import { previewEdit } from './edit-preview';
 
 const WRITE_TOOLS = new Set(['Write', 'Edit', 'MultiEdit', 'NotebookEdit']);
 /** Task states in which other agents may be writing to a repository. */
-const TASK_WRITING: readonly TaskState[] = ['preflight', 'implementing', 'reviewing', 'fixing', 'testing'];
+export const TASK_WRITING: readonly TaskState[] = ['preflight', 'implementing', 'reviewing', 'fixing', 'testing'];
 
 interface Pending {
   path: string;

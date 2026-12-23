@@ -20,10 +20,10 @@ export function TopBar({ onLocaleChange, onOpenPalette, navigatorOpen, inspector
         <Logo size={16} />
         <span className="topbar__title">{t('app.name')}</span>
       </span>
-      <button type="button" className="topbar__search" onClick={onOpenPalette} aria-keyshortcuts="Meta+K">
+      <button type="button" className="topbar__search" onClick={onOpenPalette} aria-keyshortcuts="Meta+Shift+P">
         <Icon name="search" size={13} />
         <span>{t('topbar.commandPalette')}</span>
-        <kbd>⌘K</kbd>
+        <kbd>⇧⌘P</kbd>
       </button>
       <div className="topbar__actions">
         <LanguageSwitch onChange={onLocaleChange} compact />

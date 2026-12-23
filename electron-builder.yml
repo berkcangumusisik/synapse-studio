@@ -11,7 +11,12 @@ files:
   - LICENSE
   - NOTICE
   - '!**/*.map'
+  # Bundled into out/ by Vite; the packages themselves are not needed at run time.
+  - '!node_modules/{monaco-editor,shiki,@shikijs,seti-icons,react,react-dom,react-resizable-panels,@fontsource-variable,@xterm}/**'
 asar: true
+# node-pty loads a native module and starts a helper program; neither works from inside the archive.
+asarUnpack:
+  - node_modules/node-pty/**/*
 extraMetadata:
   main: out/main/index.js
 mac:

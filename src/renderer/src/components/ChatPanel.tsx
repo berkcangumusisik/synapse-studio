@@ -8,7 +8,7 @@ import { Inspector } from './Inspector';
 import { TaskActions, Timeline } from './Timeline';
 import { PENDING_STATES } from '@shared/tasks';
 
-import type { OpenFile } from './CenterArea';
+import type { OpenFile } from '../editor';
 
 export type SideTab = 'chat' | 'agents';
 

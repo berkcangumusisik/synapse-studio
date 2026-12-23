@@ -6,11 +6,11 @@ import type { Studio } from '../studio';
 import { Icon } from './Icon';
 import { ConnectRepoDialog } from './ConnectRepoDialog';
 import { FileIcon } from './FileIcon';
-import type { OpenFile } from './CenterArea';
+import type { OpenFile } from '../editor';
 import type { FileEntry } from '@shared/files';
 
 /** Explorer-style sidebar: repositories and tasks as two collapsible tree sections. */
-export function Navigator({ studio, openFile, onOpenFile }: { studio: Studio; openFile: OpenFile | null; onOpenFile: (file: OpenFile) => void }) {
+export function Navigator({ studio, openFile, onOpenFile }: { studio: Studio; openFile: OpenFile | null; onOpenFile: (file: OpenFile, options?: { pin?: boolean }) => void }) {
   const { t } = useI18n();
   const [reposOpen, setReposOpen] = useState(true);
   const [tasksOpen, setTasksOpen] = useState(true);
@@ -101,7 +101,7 @@ export function Navigator({ studio, openFile, onOpenFile }: { studio: Studio; op
   );
 }
 
-function RepoItem({ repo, studio, openFile, onOpenFile }: { repo: Repository; studio: Studio; openFile: OpenFile | null; onOpenFile: (file: OpenFile) => void }) {
+function RepoItem({ repo, studio, openFile, onOpenFile }: { repo: Repository; studio: Studio; openFile: OpenFile | null; onOpenFile: (file: OpenFile, options?: { pin?: boolean }) => void }) {
   const { t } = useI18n();
   const [open, setOpen] = useState(true);
   const [testCommand, setTestCommand] = useState(repo.testCommand ?? '');
@@ -155,7 +155,7 @@ function RepoItem({ repo, studio, openFile, onOpenFile }: { repo: Repository; st
 }
 
 /** Lazily loaded folder listing; folders expand in place, files open in the editor. */
-function FileTree({ repoId, dir, depth, openFile, onOpenFile }: { repoId: string; dir: string; depth: number; openFile: OpenFile | null; onOpenFile: (file: OpenFile) => void }) {
+function FileTree({ repoId, dir, depth, openFile, onOpenFile }: { repoId: string; dir: string; depth: number; openFile: OpenFile | null; onOpenFile: (file: OpenFile, options?: { pin?: boolean }) => void }) {
   const [entries, setEntries] = useState<FileEntry[] | null>(null);
   const [open, setOpen] = useState<Set<string>>(new Set());
   useEffect(() => {
@@ -177,6 +177,7 @@ function FileTree({ repoId, dir, depth, openFile, onOpenFile }: { repoId: string
               aria-expanded={e.kind === 'dir' ? expanded : undefined}
               aria-current={current ? 'true' : undefined}
               title={e.path}
+              onDoubleClick={() => e.kind === 'file' && onOpenFile({ repoId, path: e.path }, { pin: true })}
               onClick={() => {
                 if (e.kind === 'file') onOpenFile({ repoId, path: e.path });
                 else

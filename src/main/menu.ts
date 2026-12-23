@@ -45,7 +45,11 @@ export function buildMenu(ctx: MenuContext): Menu {
               { type: 'separator' },
             ] satisfies MenuItemConstructorOptions[])
           : []),
-        { role: 'close', label: t('menu.close') },
+        { label: t('menu.quickOpen'), accelerator: 'CmdOrCtrl+P', click: send('quick-open') },
+        { label: t('menu.save'), accelerator: 'CmdOrCtrl+S', click: send('save-file') },
+        { type: 'separator' },
+        { label: t('menu.closeTab'), accelerator: 'CmdOrCtrl+W', click: send('close-tab') },
+        { role: 'close', label: t('menu.close'), accelerator: 'CmdOrCtrl+Shift+W' },
         ...(!isMac ? ([{ role: 'quit', label: t('menu.quit', { app }) }] satisfies MenuItemConstructorOptions[]) : []),
       ],
     },
@@ -59,12 +63,14 @@ export function buildMenu(ctx: MenuContext): Menu {
         { role: 'copy', label: t('menu.copy') },
         { role: 'paste', label: t('menu.paste') },
         { role: 'selectAll', label: t('menu.selectAll') },
+        { type: 'separator' },
+        { label: t('menu.inlineEdit'), accelerator: 'CmdOrCtrl+K', click: send('inline-edit') },
       ],
     },
     {
       label: t('menu.view'),
       submenu: [
-        { label: t('menu.commandPalette'), accelerator: 'CmdOrCtrl+K', click: send('open-command-palette') },
+        { label: t('menu.commandPalette'), accelerator: 'CmdOrCtrl+Shift+P', click: send('open-command-palette') },
         { type: 'separator' },
         { label: t('menu.toggleNavigator'), accelerator: 'CmdOrCtrl+B', click: send('toggle-navigator') },
         { label: t('menu.toggleInspector'), accelerator: 'CmdOrCtrl+Alt+B', click: send('toggle-inspector') },

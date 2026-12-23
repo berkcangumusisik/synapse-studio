@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { EditDecision, Repository, TaskEventData } from '@shared/tasks';
 import { useI18n } from '../i18n';
-import type { OpenFile } from './CenterArea';
+import type { OpenFile } from '../editor';
 
 type EditData = Extract<TaskEventData, { kind: 'edit' }>;
 type AnswerData = Extract<TaskEventData, { kind: 'edit_answer' }>;

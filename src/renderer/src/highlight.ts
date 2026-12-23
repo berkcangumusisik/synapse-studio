@@ -40,6 +40,20 @@ function highlighter(): Promise<HighlighterCore> {
   return core;
 }
 
+/** The shared highlighter with every language loaded, for the editor. .tsx covers plain TypeScript too. */
+export async function allLanguages(): Promise<HighlighterCore> {
+  const hl = await highlighter();
+  await Promise.all(
+    Object.keys(LANGS)
+      .filter((key) => !loaded.has(key))
+      .map(async (key) => {
+        await hl.loadLanguage((await LANGS[key]!()) as never);
+        loaded.add(key);
+      }),
+  );
+  return hl;
+}
+
 export function languageFor(path: string): string | null {
   const ext = path.split('.').pop()?.toLowerCase() ?? '';
   const key = ALIAS[ext] ?? ext;

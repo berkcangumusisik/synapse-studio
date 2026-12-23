@@ -21,7 +21,9 @@ const seen = new Map();
   }
 })(tree.dependencies);
 const allowed = /^(MIT|ISC|Apache-2\.0|BSD-2-Clause|BSD-3-Clause|0BSD|BlueOak-1\.0\.0|CC0-1\.0|Unlicense|Python-2\.0|CC-BY-4\.0|OFL-1\.1)( OR .*)?$|^\((MIT|Apache-2\.0)/;
-const bad = [...seen].filter(([, l]) => !allowed.test(l));
+// Dual-licensed packages used under their permissive option.
+const chosen = { dompurify: '(MPL-2.0 OR Apache-2.0)' };
+const bad = [...seen].filter(([n, l]) => !allowed.test(l) && chosen[n] !== l);
 for (const [name, license] of [...seen].sort()) console.log(`${license.padEnd(16)} ${name}`);
 if (bad.length) {
   console.error(`\nNot allowed or unknown: ${bad.map(([n, l]) => `${n} (${l})`).join(', ')}`);

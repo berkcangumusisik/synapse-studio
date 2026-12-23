@@ -1,13 +1,17 @@
-import { lstat, open, readdir, realpath } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { lstat, open, readdir, readFile, realpath, writeFile } from 'node:fs/promises';
 import { join, relative, sep } from 'node:path';
-import type { FileEntry, FileContent } from '@shared/files';
+import type { FileEntry, FileContent, SaveResult } from '@shared/files';
+import { SECRET_PATTERN } from './project-index';
 
-// Read-only browsing of a connected repository for the explorer. Paths are relative to the repository
-// root and may never leave it (symlinks included). Secrets-like files are listed but never read.
+// The user's own browsing and editing of a connected repository. Paths are relative to the repository root
+// and may never leave it (symlinks included). Secrets-like files are listed but never read or written.
 
 const HIDDEN = new Set(['.git', 'node_modules', '.DS_Store']);
 const SECRET = /(^|\/)(\.env(\..*)?|.*\.pem|.*\.key|id_rsa.*|\.npmrc|\.netrc|credentials.*)$/i;
 const MAX_BYTES = 512 * 1024;
+
+const sha = (data: Buffer | string) => createHash('sha256').update(data).digest('hex');
 
 async function inside(root: string, rel: string): Promise<string> {
   if (rel.includes('\0') || rel.startsWith('/') || rel.split(/[\\/]/).includes('..')) throw new Error('outside_repository');
@@ -32,7 +36,7 @@ export async function listDir(root: string, rel: string): Promise<FileEntry[]> {
 }
 
 export async function readText(root: string, rel: string): Promise<FileContent> {
-  if (SECRET.test(rel)) return { path: rel, text: null, reason: 'secret' };
+  if (SECRET.test(rel) || SECRET_PATTERN.test(rel)) return { path: rel, text: null, reason: 'secret' };
   const file = await inside(root, rel);
   const handle = await open(file, 'r');
   try {
@@ -40,8 +44,23 @@ export async function readText(root: string, rel: string): Promise<FileContent> 
     const buffer = Buffer.alloc(Math.min(size, MAX_BYTES));
     await handle.read(buffer, 0, buffer.length, 0);
     if (buffer.includes(0)) return { path: rel, text: null, reason: 'binary' };
-    return { path: rel, text: buffer.toString('utf8'), truncated: size > MAX_BYTES };
+    const text = buffer.toString('utf8');
+    const truncated = size > MAX_BYTES;
+    return { path: rel, text, truncated, hash: sha(buffer), editable: !truncated && Buffer.from(text, 'utf8').equals(buffer) };
   } finally {
     await handle.close();
   }
+}
+
+/** Saves an existing text file, only if it still holds what the editor opened. Never creates files. */
+export async function writeText(root: string, rel: string, text: string, baseHash: string): Promise<SaveResult> {
+  const file = await inside(root, rel);
+  // Checked on the real path too, so a link with a harmless name cannot lead to a secret or into .git.
+  const real = relative(await realpath(root), file).split(sep).join('/');
+  if ([rel, real].some((p) => SECRET.test(p) || SECRET_PATTERN.test(p) || p.split('/').includes('.git'))) return { ok: false, reason: 'read_only' };
+  const current = await readFile(file);
+  if (current.length > MAX_BYTES || current.includes(0) || !Buffer.from(current.toString('utf8'), 'utf8').equals(current)) return { ok: false, reason: 'read_only' };
+  if (sha(current) !== baseHash) return { ok: false, reason: 'changed_on_disk' };
+  await writeFile(file, text, 'utf8');
+  return { ok: true, hash: sha(text) };
 }

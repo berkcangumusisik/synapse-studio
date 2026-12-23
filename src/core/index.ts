@@ -5,15 +5,15 @@ import type { AnyCoreMethods, CoreEventTopic, CoreRequestMessage, CoreResponseMe
 import { Store } from './db';
 import { AgentManager } from './agents/manager';
 import { TaskEngine } from './tasks';
-import { Chats } from './chat';
+import { Chats, TASK_WRITING } from './chat';
 import { createGit, currentBranch, detectDevCommand, detectTestCommand, repositoryRoot } from './git';
 import { DevServers, detectLocales } from './dev-servers';
 import { Prototypes } from './prototypes';
 import { audit } from './l10n-audit';
 import { buildProjectMap } from './project-map';
 import type { ExportItem, ExportSection } from '@shared/export';
-import { ProjectIndex } from './project-index';
-import { listDir, readText } from './files';
+import { ProjectIndex, SECRET_PATTERN } from './project-index';
+import { listDir, readText, writeText } from './files';
 import { MemoryStore } from './memory';
 
 const dbPath = process.env.SYNAPSE_DB_PATH;
@@ -85,6 +85,17 @@ const handlers: Handlers = {
   },
   'repos.update': ({ id, ...patch }) => store.updateRepository(id, patch) ?? null,
   'files.list': async ({ repoId, path }) => listDir(repoOrThrow(repoId).path, path),
+  'files.write': async ({ repoId, path, text, baseHash }) => {
+    const repo = repoOrThrow(repoId);
+    // A save while agents write here would look like an outside edit and pause their task.
+    const busy = store.listTasks().find((task) => TASK_WRITING.includes(task.state) && task.repoIds.includes(repoId));
+    if (busy) return { ok: false, reason: 'repo_busy', detail: busy.title };
+    return writeText(repo.path, String(path), String(text), String(baseHash));
+  },
+  'files.paths': async ({ repoId }) => {
+    const listed = await git(['ls-files', '-co', '--exclude-standard', '-z'], repoOrThrow(repoId).path);
+    return listed.stdout.split('\0').filter((p) => p && !SECRET_PATTERN.test(p)).slice(0, 50_000);
+  },
   'files.read': async ({ repoId, path }) => readText(repoOrThrow(repoId).path, path),
   'repos.remove': ({ id }) => {
     store.removeRepository(id);

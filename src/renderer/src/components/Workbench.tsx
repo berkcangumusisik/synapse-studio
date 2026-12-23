@@ -1,4 +1,4 @@
-import { useCallback, useImperativeHandle, useRef, useState, type Ref } from 'react';
+import { useCallback, useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react';
 import { Group, Panel, Separator, type PanelImperativeHandle } from 'react-resizable-panels';
 import type { Locale, MenuCommand, Preferences } from '@shared/types';
 import { DARK_THEMES } from '@shared/types';
@@ -10,10 +10,13 @@ import { ChatPanel, type SideTab } from './ChatPanel';
 import { CenterArea } from './CenterArea';
 import { TerminalPanel } from './TerminalPanel';
 import { SettingsDialog } from './SettingsDialog';
-import { CommandPalette, type PaletteCommand } from './CommandPalette';
+import { CommandPalette, type PaletteCommand, type PaletteMode } from './CommandPalette';
+import { Dialog } from './Dialog';
+import { useEditor, type OpenFile } from '../editor';
+import type { EditorHandle } from './EditorPane';
 import { ActivityBar } from './ActivityBar';
 import { StatusBar } from './StatusBar';
-import type { CenterTab, OpenFile } from './CenterArea';
+import type { CenterTab } from './CenterArea';
 
 export interface WorkbenchHandle {
   run(command: MenuCommand): void;
@@ -36,13 +39,31 @@ export function Workbench({ ref, prefs, studio, draft, onDraftChange, onLocaleCh
   const terminal = useRef<PanelImperativeHandle>(null);
   const composer = useRef<HTMLTextAreaElement>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [palette, setPalette] = useState<PaletteMode | null>(null);
   const [terminalOpen, setTerminalOpen] = useState(false);
   const [tab, setTab] = useState<CenterTab>('diff');
+  const [view, setView] = useState<Exclude<CenterTab, 'file'>>('diff');
   const [side, setSide] = useState<SideTab>('chat');
-  const [openFile, setOpenFile] = useState<OpenFile | null>(null);
+  const store = useEditor(`${studio.selectedTask?.id}:${studio.selectedTask?.state}:${studio.events.length}`);
+  const editor = useRef<EditorHandle>(null);
+  const [recent, setRecent] = useState<string[]>([]);
   const [navigatorOpen, setNavigatorOpen] = useState(true);
   const [inspectorOpen, setInspectorOpen] = useState(true);
+
+  // Menu commands are registered once; they read the current editor here.
+  const live = useRef({ tab, active: store.active, save: store.save, close: store.close });
+  live.current = { tab, active: store.active, save: store.save, close: store.close };
+  const selectTab = (next: CenterTab) => {
+    setTab(next);
+    if (next !== 'file') setView(next);
+  };
+  useEffect(() => {
+    // The last file was closed: go back to the view behind it.
+    if (tab === 'file' && store.tabs.length === 0) setTab(view);
+  }, [tab, view, store.tabs.length]);
+  useEffect(() => {
+    if (store.active) setRecent((prev) => [store.active!, ...prev.filter((k) => k !== store.active)].slice(0, 30));
+  }, [store.active]);
 
   const toggle = (panel: PanelImperativeHandle | null) => {
     if (!panel) return;
@@ -53,12 +74,25 @@ export function Workbench({ ref, prefs, studio, draft, onDraftChange, onLocaleCh
   const run = useCallback((command: MenuCommand) => {
     switch (command) {
       case 'open-settings':
-        setPaletteOpen(false);
+        setPalette(null);
         setSettingsOpen(true);
         break;
       case 'open-command-palette':
         setSettingsOpen(false);
-        setPaletteOpen(true);
+        setPalette('commands');
+        break;
+      case 'quick-open':
+        setSettingsOpen(false);
+        setPalette('files');
+        break;
+      case 'save-file':
+        if (live.current.tab === 'file' && live.current.active) void live.current.save(live.current.active);
+        break;
+      case 'close-tab':
+        if (live.current.tab === 'file' && live.current.active) live.current.close(live.current.active);
+        break;
+      case 'inline-edit':
+        setPalette('commands');
         break;
       case 'toggle-terminal':
         toggle(terminal.current);
@@ -84,8 +118,8 @@ export function Workbench({ ref, prefs, studio, draft, onDraftChange, onLocaleCh
     if (inspector.current?.isCollapsed()) inspector.current.expand();
   };
 
-  const showFile = (file: OpenFile) => {
-    setOpenFile(file);
+  const showFile = (file: OpenFile, options?: { pin?: boolean }) => {
+    store.open(file, options);
     setTab('file');
   };
 
@@ -101,6 +135,7 @@ export function Workbench({ ref, prefs, studio, draft, onDraftChange, onLocaleCh
       run: () => void onPrefsChange({ theme: 'dark', darkTheme: d }),
     })),
     { id: 'theme-system', label: t('palette.cmd.themeSystem'), keywords: ['theme', 'tema', 'system', 'sistem'], run: () => void onPrefsChange({ theme: 'system' }) },
+    { id: 'quick-open', label: t('palette.files'), keywords: ['dosya', 'file', 'open', 'aç'], shortcut: '⌘P', run: () => run('quick-open') },
     { id: 'terminal', label: t('palette.cmd.toggleTerminal'), keywords: ['terminal'], shortcut: '⌘J', run: () => run('toggle-terminal') },
     { id: 'navigator', label: t('palette.cmd.toggleNavigator'), keywords: ['repositories', 'depolar', 'tasks', 'görevler'], shortcut: '⌘B', run: () => run('toggle-navigator') },
     { id: 'inspector', label: t('palette.cmd.toggleInspector'), keywords: ['agents', 'ajanlar', 'approvals', 'onaylar'], shortcut: '⌥⌘B', run: () => run('toggle-inspector') },
@@ -126,14 +161,14 @@ export function Workbench({ ref, prefs, studio, draft, onDraftChange, onLocaleCh
         navigatorOpen={navigatorOpen}
         onToggleNavigator={() => run('toggle-navigator')}
         onSide={openSide}
-        onTab={setTab}
+        onTab={selectTab}
         onOpenSettings={() => run('open-settings')}
       />
       <Group orientation="horizontal" className="workbench__body">
         <Panel id="navigator" panelRef={navigator} defaultSize="232px" minSize="180px" maxSize="400px" collapsible className="pane pane--sidebar" onResize={(size) => setNavigatorOpen(size.inPixels > 0)}>
           <Navigator
             studio={studio}
-            openFile={tab === 'file' ? openFile : null}
+            openFile={tab === 'file' ? store.activeTab : null}
             onOpenFile={showFile}
           />
         </Panel>
@@ -141,7 +176,7 @@ export function Workbench({ ref, prefs, studio, draft, onDraftChange, onLocaleCh
         <Panel id="center" minSize="30%" className="pane pane--center">
           <Group orientation="vertical">
             <Panel id="main" minSize="30%" className="island">
-              <CenterArea tab={tab} file={openFile} onDraftChange={onDraftChange} onUseForTask={() => openSide('chat')} studio={studio} />
+              <CenterArea tab={tab} view={view} onTab={selectTab} store={store} editorRef={editor} onDraftChange={onDraftChange} onUseForTask={() => openSide('chat')} studio={studio} />
             </Panel>
             <Separator className="resize-handle resize-handle--horizontal" />
             <Panel
@@ -170,7 +205,31 @@ export function Workbench({ ref, prefs, studio, draft, onDraftChange, onLocaleCh
         onToggleTerminal={() => run('toggle-terminal')}
       />
       <SettingsDialog open={settingsOpen} onClose={() => setSettingsOpen(false)} prefs={prefs} onLocaleChange={onLocaleChange} onPrefsChange={onPrefsChange} />
-      <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} commands={commands} />
+      <CommandPalette mode={palette} onClose={() => setPalette(null)} commands={commands} repos={studio.repos} recent={recent} onOpenFile={(file) => showFile(file, { pin: true })} />
+      <Dialog open={store.closing !== null} onClose={store.cancelClose} labelledBy="unsaved-title" className="confirm">
+        <h2 id="unsaved-title">{t('editor.unsavedTitle', { name: store.closing?.path.split('/').pop() ?? '' })}</h2>
+        <p className="hint">{t('editor.unsavedBody')}</p>
+        <div className="confirm__actions">
+          <button type="button" className="button" onClick={store.cancelClose}>
+            {t('editor.cancel')}
+          </button>
+          <button type="button" className="button" onClick={() => store.closing && store.closeNow(store.closing.key)}>
+            {t('editor.discard')}
+          </button>
+          <button
+            type="button"
+            className="button button--primary"
+            autoFocus
+            onClick={() => {
+              const key = store.closing?.key;
+              store.cancelClose();
+              if (key) void store.save(key).then((ok) => ok && store.closeNow(key));
+            }}
+          >
+            {t('editor.save')}
+          </button>
+        </div>
+      </Dialog>
     </div>
   );
 }

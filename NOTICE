@@ -12,3 +12,8 @@ Third-party material bundled in the user interface:
   GitHub mark from simple-icons (CC0). These marks are trademarks of Anthropic,
   OpenAI and GitHub respectively. They are used only to identify the tools Synapse
   Studio works with and do not imply endorsement.
+- Monaco Editor (https://github.com/microsoft/monaco-editor), © Microsoft Corporation, MIT.
+  Its own third-party notices ship in node_modules/monaco-editor/ThirdPartyNotices.txt.
+- DOMPurify (bundled with Monaco), © Cure53 and contributors, used under Apache-2.0.
+- xterm.js (https://github.com/xtermjs/xterm.js), © The xterm.js authors, MIT, and
+  node-pty (https://github.com/microsoft/node-pty), © Microsoft Corporation and others, MIT.
