@@ -1,3 +1,4 @@
+import type { RunAppResult } from '@shared/mobile';
 import type { TerminalEvent, TerminalInfo } from '@shared/terminal';
 import type { GitHubRepo, GitHubStatus } from '@shared/github';
 import type { CoreEventMessage, CoreMethods, CoreMethod, MenuCommand, Preferences } from '../shared/types';
@@ -57,6 +58,8 @@ export interface SynapseApi {
     input(device: DeviceInfo, input: DeviceInput): Promise<void>;
     locale(device: DeviceInfo, locale: string): Promise<void>;
     openUrl(id: string, url: string): Promise<void>;
+    /** Opens the repository's mobile app on a device, connected to its bundler. */
+    runApp(id: string, repoId: string): Promise<RunAppResult>;
   };
   visual: {
     baseline(id: string, key: string): Promise<boolean>;

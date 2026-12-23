@@ -11,7 +11,7 @@ import { Icon } from './Icon';
 const ANSI = /\u001b\[[0-9;?]*[ -/]*[@-~]/g;
 
 /** The user's shells, and the output of the commands Synapse runs, as tabs. */
-export function TerminalPanel({ open, onToggle, output, repos, repoId }: { open: boolean; onToggle: () => void; output: string; repos: Repository[]; /** Where a new terminal starts. */ repoId: string | null }) {
+export function TerminalPanel({ open, onToggle, output, job, repos, repoId }: { open: boolean; onToggle: () => void; output: string; /** A command the user chose to run in a terminal of their own. */ job: { repoId: string; command: string; n: number } | null; repos: Repository[]; /** Where a new terminal starts. */ repoId: string | null }) {
   const { t } = useI18n();
   const [terminals, setTerminals] = useState<TerminalInfo[]>([]);
   const [active, setActive] = useState<string>('output');
@@ -44,10 +44,24 @@ export function TerminalPanel({ open, onToggle, output, repos, repoId }: { open:
     });
   }, []);
 
+  const done = useRef(0);
+  useEffect(() => {
+    if (!job || job.n === done.current) return;
+    done.current = job.n;
+    void window.synapse.terminal.create(job.repoId, 100, 12).then(
+      (info) => {
+        setTerminals((prev) => [...prev, info]);
+        setActive(info.id);
+        window.synapse.terminal.write(info.id, `${job.command}\r`);
+      },
+      (err: Error) => setError(err.message),
+    );
+  }, [job]);
+
   // Opening the panel gives a ready shell, as in VS Code.
   const opened = useRef(false);
   useEffect(() => {
-    if (open && !opened.current && terminals.length === 0 && !output) void add();
+    if (open && !opened.current && terminals.length === 0 && !output && job?.n === (done.current || undefined)) void add();
     opened.current = open;
   }, [open, terminals.length, output, add]);
   useEffect(() => {

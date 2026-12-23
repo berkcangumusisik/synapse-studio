@@ -75,6 +75,7 @@ const api: SynapseApi = {
     input: (device, input) => ipcRenderer.invoke('devices:input', device, input),
     locale: (device, locale) => ipcRenderer.invoke('devices:locale', device, locale),
     openUrl: (id, url) => ipcRenderer.invoke('devices:openUrl', id, url),
+    runApp: (id, repoId) => ipcRenderer.invoke('devices:runApp', id, repoId),
   },
   visual: {
     baseline: (id, key) => ipcRenderer.invoke('visual:baseline', id, key),

@@ -57,11 +57,14 @@ kanıtı gösterir. Her şey kendi bilgisayarınızda, zaten kullandığınız r
 - Cihaz boyutlarında, iki locale yan yana, açık/koyu, görsel regresyonlu ve izole web önizlemeleri.
 - SDK'larınızdan listelenen gerçek iOS Simülatörleri ve Android Emülatörleri; istek üzerine açılır, canlı
   gösterilir ve dev server'ınız içlerinde açılır.
+- Expo, React Native ve Flutter projeleri simülatörde ya da emülatörde kendi uygulaması olarak açılır ve zaten çalışan
+  Metro'nuza bağlanır. Uygulama yüklü değilse tek tıkla terminalinizde derlenir.
 - Karşılaştırıp not alabileceğiniz, D'de birleştirip göreve çevirebileceğiniz üç yapay zekâ prototipi (A, B, C).
 - Önizleme ve cihazların H.264 MP4 kaydı; kaydetmeden önce gizlilik taraması yapılan PNG, PDF ve çevrimdışı HTML dışa aktarma.
 
 **Projenizi tanıyın**
-- Yerel tam metin index, düzenlenebilir hafıza, yerelleştirme denetimi, proje haritası (semboller, route'lar, şemalar, import'lar).
+- Yazdıkça dosyalarda arama, ajanlar için kurallar, proje haritası (semboller, route'lar, şemalar, import'lar) ve
+  yerelleştirme denetimi; her sonuç editörde açılır.
 - Bütün ekibin gerçek görev olaylarıyla masalar arasında yürüdüğü piksel sanatı bir ofis.
 
 ## Demo

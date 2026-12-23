@@ -6,6 +6,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { DeviceInfo, DeviceInput } from '@shared/recording';
+import type { MobileApp, RunAppResult } from '@shared/mobile';
 import { agentEnv, findExecutables, resolveLoginPath } from '../core/agents/env';
 
 const run = (file: string, args: string[], env: NodeJS.ProcessEnv, timeout = 60_000, encoding: 'utf8' | 'buffer' = 'utf8') =>
@@ -175,6 +176,66 @@ export class DeviceHub {
     // adb reverse maps the emulator's own 127.0.0.1:port to the Mac's port.
     await run(adb, ['-s', device.id, 'reverse', `tcp:${port}`, `tcp:${port}`], env, 15_000);
     await run(adb, ['-s', device.id, 'shell', 'am', 'start', '-a', 'android.intent.action.VIEW', '-d', `http://127.0.0.1:${port}${parsed.pathname}${parsed.search}`], env, 15_000);
+  }
+
+  private async installed(device: DeviceInfo, id: string): Promise<boolean> {
+    const env = await this.env();
+    if (device.kind === 'ios') {
+      const r = await run('/usr/bin/xcrun', ['simctl', 'get_app_container', device.id, id], env, 20_000);
+      // simctl may still name the folder of an app that was just removed.
+      return r.code === 0 && existsSync(r.stdout.trim());
+    }
+    const adb = await this.tool('adb');
+    if (!adb) throw new Error('adb_missing');
+    return (await run(adb, ['-s', device.id, 'shell', 'pm', 'path', id], env, 20_000)).stdout.includes('package:');
+  }
+
+  /** Right after a boot or an install, devices answer wrongly or refuse to open apps for a few seconds. */
+  private async settle(check: () => Promise<boolean>, tries: number): Promise<boolean> {
+    for (let i = 0; i < tries; i++) {
+      if (i > 0) await new Promise((r) => setTimeout(r, 900));
+      if (await check()) return true;
+    }
+    return false;
+  }
+
+  /**
+   * Opens the project's own app on the device, connected to its bundler. The app is restarted if it is
+   * already open, nothing is installed, and no other app is touched.
+   */
+  async runApp(device: DeviceInfo, app: MobileApp): Promise<RunAppResult> {
+    if (app.framework === 'flutter') return 'not_installed'; // `flutter run` builds, installs and opens in one go
+    if (!app.metro) return 'no_metro';
+    const env = await this.env();
+    const metro = new URL(app.metro);
+    const expoGo = app.framework === 'expo' && !app.devClient;
+    if (device.kind === 'ios') {
+      const id = expoGo ? 'host.exp.Exponent' : app.ios?.bundleId;
+      if (!id || !(await this.settle(() => this.installed(device, id), 3))) return 'not_installed';
+      if (expoGo) {
+        await run('/usr/bin/xcrun', ['simctl', 'openurl', device.id, `exp://127.0.0.1:${metro.port}`], env, 30_000);
+        return 'opened';
+      }
+      // Given as a launch argument, the address needs no "Open in…?" confirmation on the simulator.
+      const args = app.devClient ? ['--initialUrl', metro.origin] : [];
+      const launch = async () => (await run('/usr/bin/xcrun', ['simctl', 'launch', '--terminate-running-process', device.id, id, ...args], env, 60_000)).code === 0;
+      if (!(await this.settle(launch, 8))) throw new Error('launch_failed');
+      return 'opened';
+    }
+    const adb = await this.tool('adb');
+    if (!adb) throw new Error('adb_missing');
+    const id = expoGo ? 'host.exp.exponent' : app.android?.package;
+    if (!id || !(await this.settle(() => this.installed(device, id), 3))) return 'not_installed';
+    const shell = (...args: string[]) => run(adb, ['-s', device.id, 'shell', ...args], env, 30_000);
+    // The emulator's own 127.0.0.1 is mapped to this Mac's bundler.
+    await run(adb, ['-s', device.id, 'reverse', `tcp:${metro.port}`, `tcp:${metro.port}`], env, 15_000);
+    if (!expoGo) await shell('am', 'force-stop', id);
+    const link = expoGo ? `exp://127.0.0.1:${metro.port}` : app.devClient && app.android?.scheme ? `${app.android.scheme}://expo-development-client/?url=${encodeURIComponent(metro.origin)}` : null;
+    const r = link
+      ? await shell('am', 'start', '-a', 'android.intent.action.VIEW', '-d', link, id)
+      : await shell('monkey', '-p', id, '-c', 'android.intent.category.LAUNCHER', '1');
+    if (r.code !== 0 || /Error:/.test(r.stdout)) throw new Error('launch_failed');
+    return 'opened';
   }
 
   /** Device locale. Needs a restart of the device's UI, so the caller asks the user first. */

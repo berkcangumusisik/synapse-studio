@@ -40,12 +40,13 @@ interface Props {
   editorRef: RefObject<EditorHandle | null>;
   onAsk: (text: string, lines: Lines) => Promise<boolean>;
   run: (command: MenuCommand) => void;
+  onRunInTerminal: (repoId: string, command: string) => void;
   onDraftChange: (draft: string) => void;
   onUseForTask: () => void;
   studio: Studio;
 }
 
-export function CenterArea({ tab: active, view: lastView, onTab, store, editorRef, onAsk, run, onDraftChange, onUseForTask, studio }: Props) {
+export function CenterArea({ tab: active, view: lastView, onTab, store, editorRef, onAsk, run, onRunInTerminal, onDraftChange, onUseForTask, studio }: Props) {
   const { t } = useI18n();
   const view = VIEWS.find((v) => v.id === lastView)!;
   const file = store.activeTab;
@@ -113,7 +114,7 @@ export function CenterArea({ tab: active, view: lastView, onTab, store, editorRe
             />
           ))}
         {active === 'project' && <ProjectView studio={studio} onOpenFile={openInEditor} />}
-        {active === 'preview' && <PreviewView studio={studio} />}
+        {active === 'preview' && <PreviewView studio={studio} onRunInTerminal={onRunInTerminal} />}
         {active === 'export' && <ExportView studio={studio} />}
         {active === 'documents' && <DocumentsView />}
         {active === 'office' && <OfficeView studio={studio} />}

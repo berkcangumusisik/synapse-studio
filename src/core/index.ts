@@ -16,6 +16,7 @@ import { ProjectIndex, SECRET_PATTERN } from './project-index';
 import { listDir, readText, writeText } from './files';
 import { MemoryStore } from './memory';
 import { searchText } from './text-search';
+import { detectMobile } from './mobile';
 
 const dbPath = process.env.SYNAPSE_DB_PATH;
 if (!dbPath) throw new Error('SYNAPSE_DB_PATH is required');
@@ -163,6 +164,10 @@ const handlers: Handlers = {
     if (!repo) throw new Error('repository_not_found');
     const listed = await git(['ls-files', '-co', '--exclude-standard', '-z'], repo.path);
     return audit(repo.path, listed.stdout.split('\0').filter(Boolean));
+  },
+  'mobile.detect': ({ repoId }) => {
+    const repo = repoOrThrow(repoId);
+    return detectMobile(repo.path, repo.devCommand);
   },
   'locales.detect': ({ repoId }) =>
     detectLocales((store.db.prepare('SELECT path FROM index_files WHERE repo_id = ?').all(repoId) as { path: string }[]).map((r) => r.path)),

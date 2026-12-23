@@ -749,5 +749,20 @@
   "shortcut.mention": "Add the selection to the chat",
   "shortcut.permission": "Change edit permission",
   "shortcut.answer": "Answer a permission card",
-  "home.title": "Start"
+  "home.title": "Start",
+  "mobile.body": "A {framework} project. The app itself opens on a simulator or emulator.",
+  "mobile.metroOn": "Metro is running · {url}",
+  "mobile.metroOff": "Metro is off. It starts when you open the app.",
+  "mobile.metroStarting": "Starting Metro…",
+  "mobile.metroStart": "Start Metro",
+  "mobile.devices": "Open the app",
+  "mobile.run": "Open app",
+  "mobile.bootAndRun": "Boot and open",
+  "mobile.reopen": "Reopen app",
+  "mobile.opening": "Opening the app…",
+  "mobile.buildTitle": "The app is not installed on {device}",
+  "mobile.buildBody": "It has to be built and installed first. The command below runs in your own terminal; the first build can take a few minutes.",
+  "mobile.build": "Build and install",
+  "dev.error.no_metro": "Metro could not be started. Start it in a terminal and try again.",
+  "dev.error.launch_failed": "The app could not be opened on the device."
 }

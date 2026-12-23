@@ -47,6 +47,7 @@ export function Workbench({ ref, prefs, studio, draft, onDraftChange, onLocaleCh
   const [side, setSide] = useState<SideTab>('chat');
   const store = useEditor(`${studio.selectedTask?.id}:${studio.selectedTask?.state}:${studio.events.length}`);
   const editor = useRef<EditorHandle>(null);
+  const [terminalJob, setTerminalJob] = useState<{ repoId: string; command: string; n: number } | null>(null);
   const [recent, setRecent] = useState<string[]>([]);
   const [navigatorOpen, setNavigatorOpen] = useState(true);
   const [inspectorOpen, setInspectorOpen] = useState(true);
@@ -207,7 +208,12 @@ export function Workbench({ ref, prefs, studio, draft, onDraftChange, onLocaleCh
         <Panel id="center" minSize="30%" className="pane pane--center">
           <Group orientation="vertical">
             <Panel id="main" minSize="30%" className="island">
-              <CenterArea tab={tab} view={view} onTab={selectTab} store={store} editorRef={editor} onAsk={askAbout} run={run} onDraftChange={onDraftChange} onUseForTask={() => openSide('chat')} studio={studio} />
+              <CenterArea tab={tab} view={view} onTab={selectTab} store={store} editorRef={editor} onAsk={askAbout} run={run}
+                onRunInTerminal={(repoId, command) => {
+                  setTerminalJob({ repoId, command, n: Date.now() });
+                  if (terminal.current?.isCollapsed()) terminal.current.resize('240px');
+                }}
+                onDraftChange={onDraftChange} onUseForTask={() => openSide('chat')} studio={studio} />
             </Panel>
             <Separator className="resize-handle resize-handle--horizontal" />
             <Panel
@@ -220,7 +226,7 @@ export function Workbench({ ref, prefs, studio, draft, onDraftChange, onLocaleCh
               className="island island--terminal"
               onResize={(size) => setTerminalOpen(size.inPixels > 40)}
             >
-              <TerminalPanel open={terminalOpen} onToggle={() => run('toggle-terminal')} output={studio.terminal} repos={studio.repos} repoId={store.activeTab?.repoId ?? studio.selectedTask?.repoIds[0] ?? null} />
+              <TerminalPanel open={terminalOpen} onToggle={() => run('toggle-terminal')} job={terminalJob} output={studio.terminal} repos={studio.repos} repoId={store.activeTab?.repoId ?? studio.selectedTask?.repoIds[0] ?? null} />
             </Panel>
           </Group>
         </Panel>

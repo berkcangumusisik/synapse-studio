@@ -8,12 +8,14 @@ import type { Studio } from '../studio';
 import { PreviewPane } from './PreviewPane';
 import { RecorderPanel } from './RecorderPanel';
 import { DeviceScreen } from './DeviceScreen';
+import { buildCommand, MobileStage, type BuildPrompt } from './MobileStage';
+import type { MobileApp } from '@shared/mobile';
 import { Icon } from './Icon';
 import type { DeviceInfo } from '@shared/recording';
 
-type Source = { kind: 'server'; repoId: string } | { kind: 'prototype'; setId: string; key: VariantKey } | { kind: 'device'; id: string } | null;
+type Source = { kind: 'server'; repoId: string } | { kind: 'prototype'; setId: string; key: VariantKey } | { kind: 'device'; id: string; /** Whose app is open on it. */ repoId?: string } | null;
 
-export function PreviewView({ studio }: { studio: Studio }) {
+export function PreviewView({ studio, onRunInTerminal }: { studio: Studio; onRunInTerminal: (repoId: string, command: string) => void }) {
   const { t, locale } = useI18n();
   const [source, setSource] = useState<Source>(null);
   const [device, setDevice] = useState('phone');
@@ -36,6 +38,51 @@ export function PreviewView({ studio }: { studio: Studio }) {
   useEffect(() => {
     void refreshDevices().catch(() => setDevices([]));
   }, []);
+  // A mobile project has no page for the browser: its own app is opened on a simulator or emulator instead.
+  const [mobile, setMobile] = useState<{ repoId: string; app: MobileApp } | null>(null);
+  const [prompt, setPrompt] = useState<BuildPrompt | null>(null);
+  const [opening, setOpening] = useState(false);
+  const appRepoId = source?.kind === 'server' || source?.kind === 'device' ? (source.repoId ?? null) : null;
+  const detectApp = async (id: string) => {
+    const app = await window.synapse.request('mobile.detect', { repoId: id }).catch(() => null);
+    setMobile(app ? { repoId: id, app } : null);
+    return app;
+  };
+  const isMobile = mobile !== null && mobile.repoId === appRepoId;
+  useEffect(() => {
+    if (!appRepoId) return;
+    void detectApp(appRepoId);
+    // The bundler may be started or stopped outside Synapse too.
+    const timer = isMobile ? setInterval(() => void detectApp(appRepoId), 4000) : undefined;
+    return () => clearInterval(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [appRepoId, isMobile, studio.servers[appRepoId ?? '']?.state]);
+  /** Makes sure the project's bundler runs, then opens the app; asks to build it when it is not installed. */
+  const openApp = async (target: DeviceInfo, repoId: string) => {
+    setOpening(true);
+    try {
+      let app = await detectApp(repoId);
+      if (!app) return;
+      if (app.framework !== 'flutter' && !app.metro) {
+        const repo = studio.repos.find((r) => r.id === repoId);
+        if (!repo?.devCommand) throw new Error('no_metro');
+        if (!(await studio.call('servers.start', { repoId }))) return;
+        for (let i = 0; i < 60 && !app?.metro; i++) {
+          await new Promise((r) => setTimeout(r, 1000));
+          app = await detectApp(repoId);
+        }
+      }
+      const result = await window.synapse.devices.runApp(target.id, repoId);
+      if (result === 'no_metro') throw new Error('no_metro');
+      if (result === 'opened') return setPrompt(null);
+      const command = app && buildCommand(app, target);
+      if (!command) throw new Error('launch_failed');
+      setPrompt({ device: target, command });
+      setSource({ kind: 'server', repoId });
+    } finally {
+      setOpening(false);
+    }
+  };
   const lastWebUrl = useRef<string | null>(null);
   const lastSource = useRef<string | null>(null);
   useEffect(() => {
@@ -55,7 +102,9 @@ export function PreviewView({ studio }: { studio: Studio }) {
         setDevices(list);
         live = list.find((d) => (target.avd ? d.avd === target.avd : d.id === target.id) && d.running) ?? target;
       }
-      setSource({ kind: 'device', id: live.id });
+      const repoId = isMobile ? appRepoId! : undefined;
+      setSource({ kind: 'device', id: live.id, repoId });
+      if (repoId) return await openApp(live, repoId);
       const web = lastWebUrl.current;
       if (web && web.startsWith('http://')) await window.synapse.devices.openUrl(live.id, web);
     } catch (e) {
@@ -152,12 +201,12 @@ export function PreviewView({ studio }: { studio: Studio }) {
           booting={booting}
           onPreset={(id) => {
             setDevice(id);
-            if (source?.kind === 'device') setSource(null);
+            if (source?.kind === 'device') setSource(source.repoId ? { kind: 'server', repoId: source.repoId } : null);
           }}
           onPick={(id) => void pickRealDevice(id)}
           onShutdown={async (id) => {
             await window.synapse.devices.shutdown(id);
-            if (source?.kind === 'device' && source.id === id) setSource(null);
+            if (source?.kind === 'device' && source.id === id) setSource(source.repoId ? { kind: 'server', repoId: source.repoId } : null);
             await refreshDevices();
           }}
           onRefresh={() => void refreshDevices()}
@@ -168,7 +217,13 @@ export function PreviewView({ studio }: { studio: Studio }) {
             {t('dev.booting')}
           </span>
         )}
-        {source?.kind !== 'device' && (
+        {source?.kind === 'device' && isMobile && (
+          <button type="button" className="button" disabled={opening || !realDevice} onClick={() => void pickRealDevice(source.id)}>
+            <Icon name="refresh" size={14} />
+            {opening ? t('mobile.opening') : t('mobile.reopen')}
+          </button>
+        )}
+        {source?.kind !== 'device' && !isMobile && (
           <>
             <button type="button" className="icon-button" aria-pressed={landscape} onClick={() => setLandscape((l) => !l)} aria-label={landscape ? t('preview.landscape') : t('preview.portrait')} title={landscape ? t('preview.landscape') : t('preview.portrait')}>
               <Icon name="rotate" size={15} />
@@ -192,7 +247,7 @@ export function PreviewView({ studio }: { studio: Studio }) {
           </>
         )}
         <span className="pv__spacer" />
-        {serverRepo && studio.servers[serverRepo.id] && studio.servers[serverRepo.id]!.state !== 'stopped' && (
+        {serverRepo && !(isMobile && !studio.servers[serverRepo.id]) && studio.servers[serverRepo.id] && studio.servers[serverRepo.id]!.state !== 'stopped' && (
           <span className="pv__server">
             <span className={`status-dot status-dot--${studio.servers[serverRepo.id]!.state === 'running' ? 'ok' : 'error'}`} aria-hidden="true" />
             <span data-testid={`server-${serverRepo.id}`}>
@@ -204,7 +259,7 @@ export function PreviewView({ studio }: { studio: Studio }) {
             </button>
           </span>
         )}
-        {url && source?.kind !== 'device' && <RecorderPanel paneIds={specs.map((_, i) => `preview-${i}`)} name={`${device}-${locales.slice(0, specs.length).join('-')}`} onArmedChange={setArmed} />}
+        {url && source?.kind !== 'device' && !isMobile && <RecorderPanel paneIds={specs.map((_, i) => `preview-${i}`)} name={`${device}-${locales.slice(0, specs.length).join('-')}`} onArmedChange={setArmed} />}
       </div>
       {pending && (
         <div className="callout callout--warn pv__notice" role="alertdialog" aria-label={t('preview.restartTitle')}>
@@ -237,6 +292,23 @@ export function PreviewView({ studio }: { studio: Studio }) {
           </div>
         ) : realDevice ? (
           <DeviceScreen device={realDevice} />
+        ) : serverRepo && isMobile ? (
+          <MobileStage
+            app={mobile.app}
+            repo={serverRepo}
+            studio={studio}
+            devices={shownDevices}
+            total={devices?.length ?? 0}
+            busy={opening}
+            prompt={prompt}
+            onShowAll={() => setAllDevices(true)}
+            onRun={(id) => void pickRealDevice(id)}
+            onBuild={(command) => {
+              onRunInTerminal(serverRepo.id, command);
+              setPrompt(null);
+            }}
+            onDismiss={() => setPrompt(null)}
+          />
         ) : serverRepo && !url ? (
           <ServerItem key={serverRepo.id} studio={studio} repoId={serverRepo.id} />
         ) : !url ? (

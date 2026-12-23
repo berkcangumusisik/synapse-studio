@@ -219,6 +219,13 @@ function registerIpc(): void {
   });
   ipcMain.handle('devices:input', async (event, device: DeviceInfo, input: DeviceInput) => (trusted(event), deviceHub.input(device, input)));
   ipcMain.handle('devices:openUrl', async (event, id: string, url: string) => (trusted(event), deviceHub.openUrl(await findDevice(id), String(url))));
+  // The app is found by the core from the repository's own files; the page only names the repository.
+  ipcMain.handle('devices:runApp', async (event, id: string, repoId: string) => {
+    trusted(event);
+    const app = await core!.request('mobile.detect', { repoId: String(repoId) });
+    if (!app) throw new Error('not_a_mobile_app');
+    return deviceHub.runApp(await findDevice(id), app);
+  });
   ipcMain.handle('devices:locale', async (event, device: DeviceInfo, locale: string) => (trusted(event), deviceHub.setLocale(device, String(locale))));
 
   // Visual regression: baselines are app-owned PNGs keyed by source, device, locale and theme.

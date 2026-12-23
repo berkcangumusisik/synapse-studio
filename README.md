@@ -57,12 +57,15 @@ Everything runs on your machine with the official CLIs you already use, on your 
 - Sandboxed web previews at device sizes, side by side in two locales, light/dark, visual regression.
 - Real iOS Simulators and Android Emulators listed from your SDKs, booted on request and shown live;
   your dev server opens inside them.
+- Expo, React Native and Flutter projects open as their own app on the simulator or emulator, connected to the Metro you
+  already run. If the app is not installed yet, one click builds it in your terminal.
 - Three AI-generated prototypes (A, B, C) to compare, annotate, combine into D and turn into a task.
 - Screen recording of previews and devices to H.264 MP4; exports to PNG, PDF and offline HTML with a
   privacy scan before saving.
 
 **Know your project**
-- Local full-text index, editable memory, localization audit, project map (symbols, routes, schemas, imports).
+- Find in files as you type, rules for the agents, a project map (symbols, routes, schemas, imports) and a localization
+  audit; every result opens in the editor.
 - A pixel-art office where the whole team walks between desks as real task events happen.
 
 ## Demo

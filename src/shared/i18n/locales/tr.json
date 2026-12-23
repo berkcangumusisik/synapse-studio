@@ -749,5 +749,20 @@
   "shortcut.mention": "Seçimi sohbete ekle",
   "shortcut.permission": "Düzenleme iznini değiştir",
   "shortcut.answer": "İzin kartını yanıtla",
-  "home.title": "Başlangıç"
+  "home.title": "Başlangıç",
+  "mobile.body": "{framework} projesi. Uygulamanın kendisi simülatörde ya da emülatörde açılır.",
+  "mobile.metroOn": "Metro çalışıyor · {url}",
+  "mobile.metroOff": "Metro kapalı. Uygulamayı açınca başlatılır.",
+  "mobile.metroStarting": "Metro başlatılıyor…",
+  "mobile.metroStart": "Metro'yu başlat",
+  "mobile.devices": "Uygulamayı aç",
+  "mobile.run": "Uygulamayı aç",
+  "mobile.bootAndRun": "Başlat ve aç",
+  "mobile.reopen": "Uygulamayı yeniden aç",
+  "mobile.opening": "Uygulama açılıyor…",
+  "mobile.buildTitle": "Uygulama {device} cihazında yüklü değil",
+  "mobile.buildBody": "Önce derlenip yüklenmesi gerekir. Aşağıdaki komut kendi terminalinizde çalışır, ilk derleme birkaç dakika sürebilir.",
+  "mobile.build": "Derle ve yükle",
+  "dev.error.no_metro": "Metro başlatılamadı. Terminalden başlatıp yeniden deneyin.",
+  "dev.error.launch_failed": "Uygulama cihazda açılamadı."
 }
